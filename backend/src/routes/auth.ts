@@ -33,6 +33,18 @@ router.post('/logout', authenticate, asyncHandler(async (_req, res) => {
 router.get('/me', authenticate, asyncHandler(async (req, res) => {
   res.json({ success: true, data: await prisma.user.findUnique({ where: { id: req.user!.id }, select: safeUser }) });
 }));
+router.post('/verify-password', authenticate, authorize('ADMIN'), authLimit('verify-password', 5), asyncHandler(async (req, res) => {
+  const password = req.body?.currentPassword;
+  if (typeof password !== 'string' || !password || Buffer.byteLength(password) > 72) {
+    res.status(400).json({ success: false, error: 'Your current password is required' }); return;
+  }
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id } });
+  if (!await bcrypt.compare(password, user.passwordHash)) {
+    res.status(400).json({ success: false, error: 'Current password is incorrect' }); return;
+  }
+  // UI confirmation only. Every management action still checks the password itself.
+  res.json({ success: true });
+}));
 router.post('/logout-all', authenticate, asyncHandler(async (req, res) => {
   await prisma.$transaction([
     prisma.userSession.deleteMany({ where: { userId: req.user!.id } }),

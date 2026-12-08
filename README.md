@@ -27,7 +27,7 @@ A shared SMS workspace for a small tax preparation and bookkeeping business: cli
 
 | Guide | Contents |
 | --- | --- |
-| [Local testing](docs/LOCAL_TESTING.md) | Consent/account walkthrough, expected results, and test cleanup |
+| [Local testing](docs/LOCAL_TESTING.md) | Consent/account walkthrough, expected results, cleanup, and completed manual results |
 | [Progress and remaining work](docs/PROGRESS.md) | Completed changes, verification, and deferred features |
 | [Development and operations](docs/DEVELOPMENT.md) | Architecture, permission/session rules, recovery, automated checks, and future provider setup |
 | [Upgrade instructions](docs/UPGRADE.md) | Existing database migration, data preservation, and legacy queues |

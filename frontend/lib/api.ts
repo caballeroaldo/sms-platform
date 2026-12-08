@@ -85,6 +85,7 @@ export const api = {
   async createStaff(email: string, password: string) { return apiFetch('/auth/users', { method: 'POST', body: JSON.stringify({ email, password }) }); },
   async setStaffDisabled(id: string, disabled: boolean, currentPassword: string) { return apiFetch(`/auth/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ disabled, currentPassword }) }); },
   async createRecovery(id: string, currentPassword: string) { return apiFetch<{ url: string; expiresInMinutes: number }>(`/auth/users/${encodeURIComponent(id)}/recovery`, { method: 'POST', body: JSON.stringify({ currentPassword }) }); },
+  async verifyAdminPassword(currentPassword: string) { return apiFetch('/auth/verify-password', { method: 'POST', body: JSON.stringify({ currentPassword }) }); },
   async changePassword(currentPassword: string, newPassword: string) { return apiFetch('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }); },
   async resetPassword(token: string, newPassword: string) { return apiFetch('/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, newPassword }) }); },
   async logoutAll() { return apiFetch('/auth/logout-all', { method: 'POST' }); },
