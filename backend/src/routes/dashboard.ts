@@ -4,6 +4,7 @@
  * GET /dashboard/activity
  */
 
+import { consentWhere } from '../services/consent.js';
 import { Router, Request, Response } from 'express';
 import prisma from '../prisma/client.js';
 import { authenticate } from '../middleware/index.js';
@@ -19,74 +20,12 @@ router.use(authenticate);
  */
 router.get('/stats', async (req: Request, res: Response): Promise<void> => {
   try {
-    const now = new Date();
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-
-    const [
-      totalClients,
-      optedInClients,
-      optedOutClients,
-      sentThisMonth,
-      deliveredThisMonth,
-      failedThisMonth,
-      pendingMessages,
-      activeCampaigns,
-      templatesCount,
-    ] = await Promise.all([
-      // Client counts
-      prisma.client.count(),
-      prisma.client.count({ where: { optedOut: false } }),
-      prisma.client.count({ where: { optedOut: true } }),
-
-      // Message stats this month
-      prisma.message.count({
-        where: {
-          createdAt: { gte: thirtyDaysAgo },
-          status: { in: ['SENT', 'DELIVERED'] },
-        },
-      }),
-      prisma.message.count({
-        where: { createdAt: { gte: thirtyDaysAgo }, status: 'DELIVERED' },
-      }),
-      prisma.message.count({
-        where: { createdAt: { gte: thirtyDaysAgo }, status: 'FAILED' },
-      }),
-
-      // Pending messages
-      prisma.message.count({ where: { status: 'PENDING' } }),
-
-      // Campaigns
-      prisma.campaign.count({ where: { status: 'RUNNING' } }),
-
-      // Templates
-      prisma.template.count(),
+    const [totalClients, optedInClients, totalMessages, sentMessages, deliveredMessages, failedMessages, activeCampaigns, totalCampaigns, templatesCount, optedOutClients] = await Promise.all([
+      prisma.client.count(), prisma.client.count({ where: consentWhere() }), prisma.message.count(),
+      prisma.message.count({ where: { status: { in: ['SENT', 'DELIVERED'] } } }), prisma.message.count({ where: { status: 'DELIVERED' } }),
+      prisma.message.count({ where: { status: 'FAILED' } }), prisma.campaign.count({ where: { status: 'RUNNING' } }), prisma.campaign.count(), prisma.template.count(), prisma.client.count({ where: { optedOut: true } }),
     ]);
-
-    const deliveryRate = sentThisMonth > 0 ? (deliveredThisMonth / sentThisMonth) * 100 : 0;
-
-    res.json({
-      success: true,
-      data: {
-        clients: {
-          total: totalClients,
-          optedIn: optedInClients,
-          optedOut: optedOutClients,
-        },
-        messages: {
-          sentThisMonth,
-          deliveredThisMonth,
-          failedThisMonth,
-          pending: pendingMessages,
-          deliveryRate: Math.round(deliveryRate * 10) / 10,
-        },
-        campaigns: {
-          active: activeCampaigns,
-        },
-        templates: {
-          total: templatesCount,
-        },
-      },
-    } as ApiResponse);
+    res.json({ success: true, data: { totalClients, optedInClients, optedOutClients, totalMessages, sentMessages, deliveredMessages, failedMessages, activeCampaigns, totalCampaigns, templatesCount } });
   } catch (error) {
     console.error('Dashboard stats error:', error);
     res.status(500).json({
@@ -136,7 +75,7 @@ router.get('/activity', async (req: Request, res: Response): Promise<void> => {
     const messages = recentMessages.map((m) => ({
       type: 'message' as const,
       id: m.id,
-      action: m.status === 'SENT' || m.status === 'DELIVERED' ? 'message_sent' : 'message_failed',
+      action: m.status === 'SENT' || m.status === 'DELIVERED' ? 'message_sent' : m.status === 'FAILED' ? 'message_failed' : 'message_pending',
       client: m.client,
       message: m.content.substring(0, 50) + (m.content.length > 50 ? '...' : ''),
       status: m.status,

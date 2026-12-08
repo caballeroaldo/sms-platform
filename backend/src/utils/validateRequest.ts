@@ -50,7 +50,7 @@ export const validateRequest = (
     if (Object.keys(errors).length > 0) {
       return res.status(400).json({
         success: false,
-        error: 'Validation failed',
+        error: Object.values(errors).join('; '),
         data: errors
       } as ApiResponse);
     }
@@ -62,7 +62,7 @@ export const validateRequest = (
 // Common validation rules
 export const rules = {
   required: (value: any): string | undefined => {
-    if (value === undefined || value === null || value === '') {
+    if (typeof value !== 'string' || !value.trim()) {
       return 'This field is required';
     }
     return undefined;
@@ -106,8 +106,9 @@ export const rules = {
 // Additional validation rules
 export const futureDate = () => {
   return (value: any): string | undefined => {
-    if (value === undefined) return undefined;
+    if (value === undefined || value === null) return undefined;
     if (typeof value === 'string') {
+      if (!/(Z|[+-]\d{2}:\d{2})$/.test(value)) return 'Include an explicit timezone';
       const date = new Date(value);
       if (isNaN(date.getTime())) return 'Must be a valid date string';
       if (date < new Date()) return 'Schedule time must be in the future';
@@ -138,15 +139,15 @@ export const arrayOfStrings = () => {
 // Common validation schemas
 export const schemas = {
   createClient: {
-    firstName: rules.required,
-    lastName: rules.required, // Assuming lastName is required based on the API
-    phone: rules.required,
+    firstName: (value: unknown) => rules.required(value) ? 'First name and phone are required' : undefined,
+    lastName: (value: unknown) => value !== undefined && typeof value !== 'string' ? 'Last name must be a string' : undefined,
+    phone: (value: unknown) => rules.required(value) ? 'First name and phone are required' : undefined,
     email: rules.email,
     birthday: (value: any): string | undefined => {
       if (!value) return undefined; // Optional
       if (typeof value !== 'string') return 'Must be a string';
       // Basic date validation (YYYY-MM-DD)
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return 'Invalid date format';
+      if (Number.isNaN(Date.parse(value))) return 'Invalid date format';
       return undefined;
     },
     notes: (value: any): string | undefined => {
@@ -160,7 +161,7 @@ export const schemas = {
     category: (value: any): string | undefined => {
       if (!value) return 'Category is required';
       // Validate against TemplateCategory enum values
-      const validCategories = ['APPOINTMENT', 'BIRTHDAY', 'HOLIDAY', 'PROMOTIONAL', 'REMINDER', 'FOLLOW_UP'];
+      const validCategories = ['ONBOARDING', 'MARKETING', 'NOTIFICATION', 'TRANSACTIONAL', 'ALERT'];
       if (!validCategories.includes(value)) {
         return `Invalid category. Must be one of: ${validCategories.join(', ')}`;
       }
@@ -177,7 +178,7 @@ export const schemas = {
     category: (value: any): string | undefined => {
       if (value === undefined) return undefined; // Optional
       // Validate against TemplateCategory enum values
-      const validCategories = ['APPOINTMENT', 'BIRTHDAY', 'HOLIDAY', 'PROMOTIONAL', 'REMINDER', 'FOLLOW_UP'];
+      const validCategories = ['ONBOARDING', 'MARKETING', 'NOTIFICATION', 'TRANSACTIONAL', 'ALERT'];
       if (!validCategories.includes(value)) {
         return `Invalid category. Must be one of: ${validCategories.join(', ')}`;
       }
@@ -190,17 +191,17 @@ export const schemas = {
     }
   },
   createCampaign: {
-    name: rules.required,
+    name: (value: unknown) => rules.required(value) ? 'Campaign name is required' : rules.maxLength(100)(value),
     description: (value: any): string | undefined => {
-      if (value !== undefined && typeof value !== 'string') return 'Must be a string';
+      if (value !== undefined && value !== null && typeof value !== 'string') return 'Must be a string';
       return undefined;
     },
     templateId: (value: any): string | undefined => {
-      if (value !== undefined && typeof value !== 'string') return 'Must be a string';
+      if (value !== undefined && value !== null && typeof value !== 'string') return 'Must be a string';
       return undefined;
     },
     scheduleTime: futureDate(),
-    recurrence: validateEnum(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']),
+    recurrence: validateEnum(['NONE', 'DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']),
     audience: validateEnum(['ALL', 'PREV_YEAR_ACTIVE', 'MANUAL']),
     manualRecipientIds: arrayOfStrings(),
   },
@@ -211,15 +212,15 @@ export const schemas = {
       return undefined;
     },
     description: (value: any): string | undefined => {
-      if (value !== undefined && typeof value !== 'string') return 'Must be a string';
+      if (value !== undefined && value !== null && typeof value !== 'string') return 'Must be a string';
       return undefined;
     },
     templateId: (value: any): string | undefined => {
-      if (value !== undefined && typeof value !== 'string') return 'Must be a string';
+      if (value !== undefined && value !== null && typeof value !== 'string') return 'Must be a string';
       return undefined;
     },
     scheduleTime: futureDate(),
-    recurrence: validateEnum(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']),
+    recurrence: validateEnum(['NONE', 'DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']),
     audience: validateEnum(['ALL', 'PREV_YEAR_ACTIVE', 'MANUAL']),
     manualRecipientIds: arrayOfStrings(),
     status: (value: any): string | undefined => {
@@ -231,7 +232,7 @@ export const schemas = {
   },
 
   sendBulkMessage: {
-    clientIds: arrayOfStrings(),
+    clientIds: (value: unknown) => !Array.isArray(value) || !value.length || value.length > 1000 || value.some(id => typeof id !== 'string' || !id) ? 'Select between 1 and 1000 valid recipients' : undefined,
     content: (value: any): string | undefined => {
       if (!value) return 'Message content is required';
       if (typeof value !== 'string') return 'Must be a string';
@@ -258,6 +259,6 @@ export const schemas = {
       if (typeof value !== 'string') return 'Must be a string';
       return undefined;
     },
-    scheduledAt: futureDate()
+    scheduledAt: (value: unknown) => rules.required(value) || futureDate()(value)
   }
 };

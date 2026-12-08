@@ -48,6 +48,10 @@ export interface Client {
   clientNew: boolean;
   notes: string;
   optedOut: boolean;
+  smsConsentStatus?: 'UNKNOWN' | 'GRANTED' | 'REVOKED';
+  marketingConsentStatus?: 'UNKNOWN' | 'GRANTED' | 'REVOKED';
+  appointmentConsentStatus?: 'UNKNOWN' | 'GRANTED' | 'REVOKED';
+  birthdayConsentStatus?: 'UNKNOWN' | 'GRANTED' | 'REVOKED';
   createdAt: string;
   updatedAt: string;
   _count?: {
@@ -179,8 +183,8 @@ export interface CampaignListResponse {
 export interface CreateCampaignInput {
   name: string;
   description?: string;
-  templateId?: string;
-  scheduleTime?: string;
+  templateId?: string | null;
+  scheduleTime?: string | null;
   recurrence?: 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
   audience?: AudienceType;
   manualRecipientIds?: string[];
@@ -316,12 +320,14 @@ export interface RegisterInput {
 }
 
 export interface SendMessageInput {
+  consentType?: 'SMS' | 'MARKETING' | 'APPOINTMENT_REMINDER' | 'BIRTHDAY_MESSAGE';
   clientIds: string[];
   content: string;
   campaignId?: string;
 }
 
 export interface SendMessageResult {
+  queued: number;
   sent: number;
   failed: number;
   errors?: string[];

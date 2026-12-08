@@ -1,174 +1,39 @@
 'use client';
-
-/**
- * Authentication Context
- * Manages user authentication state across the application
- */
-
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { api, setAuthToken } from '@/lib/api';
-import type { User, LoginInput, RegisterInput, AuthResponse } from '@/lib/types';
-import { QueryClient } from '@tanstack/react-query';
-
-// Create a shared query client instance
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: (failureCount, error) => {
-        // Don't retry on auth errors
-        if (error instanceof Error && error.message.includes('401')) {
-          return false;
-        }
-        return failureCount < 2;
-      },
-    },
-  },
-});
-
-export { queryClient };
+import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { api } from '@/lib/api';
+import type { User, LoginInput, RegisterInput } from '@/lib/types';
 
 interface AuthContextType {
-  user: User | null;
-  isAuthenticated: boolean;
-  isLoading: boolean;
+  user: User | null; isAuthenticated: boolean; isLoading: boolean; error: string | null;
   login: (input: LoginInput) => Promise<{ success: boolean; error?: string }>;
   register: (input: RegisterInput) => Promise<{ success: boolean; error?: string }>;
-  logout: () => void;
-  error: string | null;
+  logout: () => Promise<boolean>;
 }
-
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-const TOKEN_KEY = 'auth_token';
-const USER_KEY = 'auth_user';
-
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const isInitialized = useRef(false);
-
-  // Load user from localStorage on mount
+  const clearSession = useCallback(() => { queryClient.clear(); setUser(null); setError(null); }, [queryClient]);
   useEffect(() => {
-    if (isInitialized.current) return;
-    isInitialized.current = true;
-
-    const storedToken = localStorage.getItem(TOKEN_KEY);
-    const storedUser = localStorage.getItem(USER_KEY);
-
-    if (storedToken && storedUser) {
-      try {
-        const parsedUser = JSON.parse(storedUser);
-        setAuthToken(storedToken);
-        setUser(parsedUser);
-      } catch {
-        // Invalid stored data, clear it
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem(USER_KEY);
-      }
-    }
-    setIsLoading(false);
-  }, []);
-
-  const login = useCallback(async (input: LoginInput): Promise<{ success: boolean; error?: string }> => {
-    setIsLoading(true);
-    setError(null);
-
+    let active = true;
+    // Retire data from the old browser-token implementation.
+    localStorage.removeItem('auth_token'); localStorage.removeItem('auth_user');
+    void api.getMe().then(response => { if (active) { setUser(response.success ? response.data || null : null); setIsLoading(false); } });
+    window.addEventListener('sms-session-expired', clearSession);
+    return () => { active = false; window.removeEventListener('sms-session-expired', clearSession); };
+  }, [clearSession]);
+  const authenticate = useCallback(async (input: LoginInput | RegisterInput, register = false) => {
+    setIsLoading(true); setError(null);
     try {
-      const response = await api.login(input);
-
-      if (!response.success || !response.data) {
-        const errorMsg = response.error || 'Login failed';
-        setError(errorMsg);
-        setIsLoading(false);
-        return { success: false, error: errorMsg };
-      }
-
-      const authData = response.data as AuthResponse;
-      const { token, user: userData } = authData;
-
-      // Store token and user data
-      localStorage.setItem(TOKEN_KEY, token);
-      localStorage.setItem(USER_KEY, JSON.stringify(userData));
-      setAuthToken(token);
-      setUser(userData);
-
-      // Clear any stale query cache from previous sessions
-      await queryClient.clear();
-
-      setIsLoading(false);
-      return { success: true };
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'An unexpected error occurred';
-      setError(errorMsg);
-      setIsLoading(false);
-      return { success: false, error: errorMsg };
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  const register = useCallback(async (input: RegisterInput): Promise<{ success: boolean; error?: string }> => {
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      const response = await api.register(input);
-
-      if (!response.success || !response.data) {
-        const errorMsg = response.error || 'Registration failed';
-        setError(errorMsg);
-        return { success: false, error: errorMsg };
-      }
-
-      const authData = response.data as AuthResponse;
-      const { token, user: userData } = authData;
-
-      // Store token and user data
-      localStorage.setItem(TOKEN_KEY, token);
-      localStorage.setItem(USER_KEY, JSON.stringify(userData));
-      setAuthToken(token);
-      setUser(userData);
-
-      return { success: true };
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'An unexpected error occurred';
-      setError(errorMsg);
-      return { success: false, error: errorMsg };
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  const logout = useCallback(() => {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-    setAuthToken(null);
-    setUser(null);
-    setError(null);
-  }, []);
-
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isAuthenticated: !!user,
-        isLoading,
-        login,
-        register,
-        logout,
-        error,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
-  );
+      const response = await (register ? api.register(input) : api.login(input));
+      if (!response.success || !response.data) { const error = response.error || 'Authentication failed'; setError(error); return { success: false, error }; }
+      queryClient.clear(); setUser(response.data.user); return { success: true };
+    } finally { setIsLoading(false); }
+  }, [queryClient]);
+  const logout = useCallback(async () => { const response = await api.logout(); if (response.success) { clearSession(); return true; } setError(response.error || 'Logout failed'); return false; }, [clearSession]);
+  return <AuthContext.Provider value={{ user, isAuthenticated: !!user, isLoading, error, login: input => authenticate(input), register: input => authenticate(input, true), logout }}>{children}</AuthContext.Provider>;
 }
-
-export function useAuth() {
-  const context = useContext(AuthContext);
-  if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
-  return context;
-}
+export function useAuth() { const context = useContext(AuthContext); if (!context) throw new Error('useAuth must be used within AuthProvider'); return context; }

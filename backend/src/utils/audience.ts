@@ -9,6 +9,7 @@
  * Opted-out clients are always excluded from the resolved set.
  */
 
+import { consentWhere } from '../services/consent.js';
 import type { AudienceType } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import prisma from '../prisma/client.js';
@@ -30,7 +31,7 @@ export function buildAudienceWhere(
   switch (audience) {
     case 'MANUAL': {
       const where: Prisma.ClientWhereInput = {
-        optedOut: false,
+        ...consentWhere(),
       };
       if (manualRecipientIds.length > 0) {
         where.id = { in: manualRecipientIds };
@@ -42,13 +43,13 @@ export function buildAudienceWhere(
       const priorYearStart = new Date(Date.UTC(now.getUTCFullYear() - 1, 0, 1, 0, 0, 0));
       const priorYearEnd = new Date(Date.UTC(now.getUTCFullYear() - 1, 11, 31, 23, 59, 59, 999));
       return {
-        optedOut: false,
+        ...consentWhere(),
         taxFiledDate: { gte: priorYearStart, lte: priorYearEnd },
       };
     }
     case 'ALL':
     default:
-      return { optedOut: false };
+      return consentWhere();
   }
 }
 

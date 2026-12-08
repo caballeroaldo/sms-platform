@@ -86,13 +86,13 @@ beforeAll(async () => {
   // Created directly via Prisma (bypasses normalizeToE164, like the seed), so any
   // valid unique string works; 212 keeps the established valid-NPA convention.
   await prisma.client.create({
-    data: { firstName: 'Cnt', lastName: 'Qual', phone: phoneFor(11), optedOut: false, taxFiledDate: mid },
+    data: { firstName: 'Cnt', lastName: 'Qual', phone: phoneFor(11), optedOut: false, smsConsentStatus: 'GRANTED', taxFiledDate: mid },
   });
   await prisma.client.create({
-    data: { firstName: 'Cnt', lastName: 'Outside', phone: phoneFor(22), optedOut: false, taxFiledDate: new Date(Date.UTC(thisYear, 1, 1)) },
+    data: { firstName: 'Cnt', lastName: 'Outside', phone: phoneFor(22), optedOut: false, smsConsentStatus: 'GRANTED', taxFiledDate: new Date(Date.UTC(thisYear, 1, 1)) },
   });
   await prisma.client.create({
-    data: { firstName: 'Cnt', lastName: 'Null', phone: phoneFor(33), optedOut: false, taxFiledDate: null },
+    data: { firstName: 'Cnt', lastName: 'Null', phone: phoneFor(33), optedOut: false, smsConsentStatus: 'GRANTED', taxFiledDate: null },
   });
   await prisma.client.create({
     data: { firstName: 'Cnt', lastName: 'OptOut', phone: phoneFor(44), optedOut: true, taxFiledDate: mid },
@@ -127,7 +127,7 @@ describe('GET /api/clients/count', () => {
 
   it('PREV_YEAR_ACTIVE counts ONLY opted-in clients who filed in the prior calendar year', async () => {
     // Scoped to OUR block. The PREV_YEAR_ACTIVE predicate is
-    // { optedOut: false, taxFiledDate within [priorYearStart, priorYearEnd] }.
+    // { optedOut: false, smsConsentStatus: 'GRANTED', taxFiledDate within [priorYearStart, priorYearEnd] }.
     // Excluded: outsideYear (wrong year), nullFiled (NULL fails the range),
     // and optedOut (excluded despite filing in the prior year — consent wins).
     const count = await prisma.client.count({

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 
 /**
  * Custom hook for form state management with validation.
@@ -20,20 +20,19 @@ export interface FormHandlers<T> {
   clearError: (field: keyof T) => void;
 }
 
-export function useForm<T extends Record<string, any>>(
+export function useForm<T extends object>(
   initialValues: T,
   validateFn: (values: T) => Partial<Record<keyof T, string>>,
-  resetOnChange?: (newValues: T) => void
 ): [FormState<T>, FormHandlers<T>] {
   const [values, setValues] = useState<T>(initialValues);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  // Handle external reset (e.g., when props change)
-  useEffect(() => {
-    if (resetOnChange) {
-      resetOnChange(initialValues);
-    }
-  }, [initialValues]);
+  // Reset only when the incoming record values change, never on object identity.
+  const incoming = JSON.stringify(initialValues);
+  const [previous, setPrevious] = useState(incoming);
+  if (incoming !== previous) {
+    setPrevious(incoming); setValues(initialValues); setErrors({});
+  }
 
   const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -55,7 +54,7 @@ export function useForm<T extends Record<string, any>>(
   const handleBlur = useCallback((e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name } = e.target;
     // Validate on blur for better UX
-    const fieldErrors = validateFn(values);
+    const fieldErrors = validateFn(values) as Record<string, string>;
     if (fieldErrors[name]) {
       setErrors(prev => ({ ...prev, [name]: fieldErrors[name] as string }));
     }
@@ -64,7 +63,7 @@ export function useForm<T extends Record<string, any>>(
   const handleSubmit = useCallback((onSubmit: (data: T) => void) => {
     return (e: React.SyntheticEvent) => {
       e.preventDefault();
-      const fieldErrors = validateFn(values);
+      const fieldErrors = validateFn(values) as Record<string, string>;
       setErrors(fieldErrors as Record<string, string>);
 
       if (Object.keys(fieldErrors).length === 0) {
@@ -109,7 +108,7 @@ export function useForm<T extends Record<string, any>>(
   const formState: FormState<T> = {
     values,
     errors,
-    isValid: Object.keys(errors).length === 0
+    isValid: Object.keys(validateFn(values)).length === 0
   };
 
   const formHandlers: FormHandlers<T> = {

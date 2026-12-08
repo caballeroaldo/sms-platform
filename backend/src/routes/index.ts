@@ -4,6 +4,8 @@
  */
 
 import { Router } from 'express';
+import notificationRoutes from './notifications.js';
+import sinchRoutes from './sinchWebhooks.js';
 import authRoutes from './auth.js';
 import clientRoutes from './clients.js';
 import templateRoutes from './templates.js';
@@ -27,6 +29,8 @@ router.get('/health', (_req, res) => {
 });
 
 // Mount routes
+router.use('/notifications', notificationRoutes);
+router.use('/webhooks/sinch', sinchRoutes);
 router.use('/auth', authRoutes);
 router.use('/clients', clientRoutes);
 router.use('/templates', templateRoutes);

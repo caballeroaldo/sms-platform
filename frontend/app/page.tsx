@@ -5,6 +5,7 @@
  * Main overview of SMS platform metrics
  */
 
+import { Icon } from '@/lib/components/ui/Icon';
 import { useDashboardStats, useMessages, useCampaigns } from '@/lib/hooks/useApi';
 import { StatCard, LoadingScreen, StatusBadge } from '@/lib/components/ui';
 import { useRequireAuth } from '@/lib/components/ProtectedRoute';
@@ -23,10 +24,9 @@ export default function DashboardPage() {
     console.error('Dashboard stats error:', statsError);
   }
 
-  // Calculate delivery rate
-  const deliveryRate = stats?.sentMessages && stats.sentMessages > 0
-    ? Math.round((stats.deliveredMessages / stats.sentMessages) * 100)
-    : 0;
+  const attempted = (stats?.sentMessages || 0) + (stats?.failedMessages || 0);
+  const deliveryRate = attempted ? Math.round(((stats?.deliveredMessages || 0) / attempted) * 100) : 0;
+  const failureRate = attempted ? Math.round(((stats?.failedMessages || 0) / attempted) * 100) : 0;
 
   // Show loading state if any data is loading
   if (statsLoading) {
@@ -44,19 +44,19 @@ export default function DashboardPage() {
   return (
     <div className="p-6 max-w-7xl mx-auto">
       {/* Page Header - Dark theme matching navigation */}
-      <div className="mb-8 pb-6 border-b border-slate-600">
-        <h1 className="text-2xl font-bold text-white">Dashboard</h1>
-        <p className="text-slate-300 mt-1">Overview of your SMS platform metrics</p>
+      <div className="mb-8 pb-6 border-b border-line-strong">
+        <h1 className="text-2xl font-bold text-primary">Dashboard</h1>
+        <p className="text-secondary mt-1">Overview of your SMS platform metrics</p>
       </div>
 
       {/* Error State */}
       {statsError && (
-        <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4 mb-6">
+        <div className="bg-danger-soft border border-danger-line text-danger rounded-lg p-4 mb-6">
           <p className="font-semibold">Failed to load dashboard data</p>
           <p className="text-sm mt-1">{String(statsError)}</p>
           <button
             onClick={() => window.location.reload()}
-            className="mt-2 text-sm text-blue-600 hover:text-blue-800"
+            className="mt-2 text-sm text-accent hover:text-accent-hover"
           >
             Click to reload
           </button>
@@ -69,59 +69,53 @@ export default function DashboardPage() {
           title="Total Clients"
           value={stats?.totalClients || 0}
           subtitle={`${stats?.optedInClients || 0} opted in`}
-          icon="👥"
-          color="blue"
-          trend={{ value: 12, isPositive: true }}
+          icon="clients"
         />
         <StatCard
           title="Messages Sent"
           value={stats?.sentMessages || 0}
           subtitle={`${deliveryRate}% delivery rate`}
-          icon="📨"
-          color="purple"
-          trend={{ value: 8, isPositive: true }}
+          icon="campaigns"
         />
         <StatCard
           title="Active Campaigns"
           value={stats?.activeCampaigns || 0}
           subtitle={`${stats?.totalCampaigns || 0} total`}
-          icon="🚀"
-          color="orange"
+          icon="campaigns"
         />
         <StatCard
           title="Templates"
           value={stats?.templatesCount || 0}
           subtitle="Message templates"
-          icon="📝"
-          color="green"
+          icon="templates"
         />
       </div>
 
       {/* Detail Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Recent Messages */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200">
-          <div className="p-6 border-b border-slate-200">
+        <div className="bg-surface rounded-xl border border-line">
+          <div className="p-6 border-b border-line">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-slate-900">Recent Messages</h2>
-              <Link href="/messages" className="text-sm text-blue-600 hover:text-blue-700">
-                View all →
+              <h2 className="text-lg font-semibold text-primary">Recent Messages</h2>
+              <Link href="/messages" className="text-sm text-accent hover:text-accent-hover">
+                View all <Icon name="arrow-right" size={14} />
               </Link>
             </div>
           </div>
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-line/60">
             {recentMessages.length === 0 ? (
-              <div className="p-6 text-center text-slate-500">No messages yet</div>
+              <div className="p-6 text-center text-muted">No messages yet</div>
             ) : (
               recentMessages.map((msg) => (
                 <div key={msg.id} className="p-4 flex items-center justify-between">
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-slate-900 truncate">
+                    <p className="text-sm font-medium text-primary truncate">
                       {msg.client?.firstName} {msg.client?.lastName}
                     </p>
-                    <p className="text-xs text-slate-500 truncate">{msg.content}</p>
+                    <p className="text-xs text-muted truncate">{msg.content}</p>
                   </div>
-                  <StatusBadge status={msg.status} size="sm" />
+                  <StatusBadge status={msg.type === 'inbound' ? 'INBOUND' : msg.status} size="sm" />
                 </div>
               ))
             )}
@@ -129,26 +123,26 @@ export default function DashboardPage() {
         </div>
 
         {/* Active Campaigns */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200">
-          <div className="p-6 border-b border-slate-200">
+        <div className="bg-surface rounded-xl border border-line">
+          <div className="p-6 border-b border-line">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-slate-900">Active Campaigns</h2>
-              <Link href="/campaigns" className="text-sm text-blue-600 hover:text-blue-700">
-                View all →
+              <h2 className="text-lg font-semibold text-primary">Active Campaigns</h2>
+              <Link href="/campaigns" className="text-sm text-accent hover:text-accent-hover">
+                View all <Icon name="arrow-right" size={14} />
               </Link>
             </div>
           </div>
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-line/60">
             {activeCampaigns.length === 0 ? (
-              <div className="p-6 text-center text-slate-500">No active campaigns</div>
+              <div className="p-6 text-center text-muted">No active campaigns</div>
             ) : (
               activeCampaigns.map((campaign) => (
                 <div key={campaign.id} className="p-4 flex items-center justify-between">
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-slate-900 truncate">
+                    <p className="text-sm font-medium text-primary truncate">
                       {campaign.name}
                     </p>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-muted">
                       {campaign.template?.name || 'No template'}
                     </p>
                   </div>
@@ -160,15 +154,15 @@ export default function DashboardPage() {
         </div>
 
         {/* Delivery Rate */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
-          <h2 className="text-lg font-semibold text-slate-900 mb-4">Delivery Performance</h2>
+        <div className="bg-surface rounded-xl border border-line p-6">
+          <h2 className="text-lg font-semibold text-primary mb-4">Delivery Performance</h2>
           <div className="space-y-4">
             <div>
               <div className="flex justify-between text-sm mb-1">
-                <span className="text-slate-600">Delivered</span>
-                <span className="font-medium">{deliveryRate}%</span>
+                <span className="text-secondary">Delivered</span>
+                <span className="font-medium text-secondary">{deliveryRate}%</span>
               </div>
-              <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div className="h-2 bg-raised rounded-full overflow-hidden">
                 <div
                   className="h-full bg-emerald-500 rounded-full"
                   style={{ width: `${deliveryRate}%` }}
@@ -177,20 +171,16 @@ export default function DashboardPage() {
             </div>
             <div>
               <div className="flex justify-between text-sm mb-1">
-                <span className="text-slate-600">Failed</span>
-                <span className="font-medium">
-                  {stats?.sentMessages && stats.sentMessages > 0
-                    ? Math.round((stats.failedMessages / stats.sentMessages) * 100)
-                    : 0}%
+                <span className="text-secondary">Failed</span>
+                <span className="font-medium text-secondary">
+                  {failureRate}%
                 </span>
               </div>
-              <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div className="h-2 bg-raised rounded-full overflow-hidden">
                 <div
                   className="h-full bg-red-400 rounded-full"
                   style={{
-                    width: `${stats?.sentMessages && stats.sentMessages > 0
-                      ? Math.round((stats.failedMessages / stats.sentMessages) * 100)
-                      : 0}%`
+                    width: `${failureRate}%`
                   }}
                 />
               </div>
@@ -199,36 +189,36 @@ export default function DashboardPage() {
         </div>
 
         {/* Quick Actions */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
-          <h2 className="text-lg font-semibold text-slate-900 mb-4">Quick Actions</h2>
+        <div className="bg-surface rounded-xl border border-line p-6">
+          <h2 className="text-lg font-semibold text-primary mb-4">Quick Actions</h2>
           <div className="grid grid-cols-2 gap-3">
             <Link
               href="/clients"
-              className="flex flex-col items-center gap-2 p-4 bg-slate-50 hover:bg-slate-100 rounded-lg transition-colors"
+              className="flex flex-col items-center gap-2 p-4 bg-raised hover:bg-surface-hover border border-line rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
-              <span className="text-2xl">👥</span>
-              <span className="text-sm font-medium text-slate-700">Add Client</span>
+              <Icon name="clients" size={24} className="text-secondary" />
+              <span className="text-sm font-medium text-secondary">Add Client</span>
             </Link>
             <Link
               href="/campaigns"
-              className="flex flex-col items-center gap-2 p-4 bg-slate-50 hover:bg-slate-100 rounded-lg transition-colors"
+              className="flex flex-col items-center gap-2 p-4 bg-raised hover:bg-surface-hover border border-line rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
-              <span className="text-2xl">📨</span>
-              <span className="text-sm font-medium text-slate-700">New Campaign</span>
+              <Icon name="campaigns" size={24} className="text-secondary" />
+              <span className="text-sm font-medium text-secondary">New Campaign</span>
             </Link>
             <Link
               href="/templates"
-              className="flex flex-col items-center gap-2 p-4 bg-slate-50 hover:bg-slate-100 rounded-lg transition-colors"
+              className="flex flex-col items-center gap-2 p-4 bg-raised hover:bg-surface-hover border border-line rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
-              <span className="text-2xl">📝</span>
-              <span className="text-sm font-medium text-slate-700">Create Template</span>
+              <Icon name="templates" size={24} className="text-secondary" />
+              <span className="text-sm font-medium text-secondary">Create Template</span>
             </Link>
             <Link
               href="/messages"
-              className="flex flex-col items-center gap-2 p-4 bg-slate-50 hover:bg-slate-100 rounded-lg transition-colors"
+              className="flex flex-col items-center gap-2 p-4 bg-raised hover:bg-surface-hover border border-line rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
-              <span className="text-2xl">💬</span>
-              <span className="text-sm font-medium text-slate-700">Send Message</span>
+              <Icon name="messages" size={24} className="text-secondary" />
+              <span className="text-sm font-medium text-secondary">Send Message</span>
             </Link>
           </div>
         </div>

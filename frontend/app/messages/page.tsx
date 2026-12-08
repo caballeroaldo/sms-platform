@@ -11,7 +11,7 @@
  *   - Right pane (<section flex-1>): the selected client's thread via
  *     <ConversationThread>, or an empty-state prompt when none is selected.
  *
- * Selection lives in the URL (`?client=<id>`) via router.replace so it survives
+ * Selection lives in the URL (`?client=<id>`) via history.replaceState so it survives
  * refresh and can be shared — `useSearchParams` reads it.
  *
  * Next 16: `useSearchParams()` must be used inside a <Suspense> boundary or the
@@ -25,8 +25,9 @@
  * onError inside <ComposeModal>.
  */
 
+import { Icon } from '@/lib/components/ui/Icon';
 import { Suspense, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useConversations, useDebounce } from '@/lib/hooks/useApi';
 import { LoadingScreen } from '@/lib/components/ui';
 import { useRequireAuth } from '@/lib/components/ProtectedRoute';
@@ -69,32 +70,33 @@ function ConversationListRow({
   return (
     <button
       onClick={() => onSelect(client.id)}
-      className={`w-full text-left px-4 py-3 border-b border-slate-100 transition-colors ${
-        selected ? 'bg-blue-50' : 'hover:bg-slate-50'
+      aria-pressed={selected}
+      className={`w-full text-left px-4 py-3 border-b border-line transition-colors ${
+        selected ? 'bg-accent-soft' : 'hover:bg-raised'
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className={`font-medium truncate ${client.optedOut ? 'text-slate-400' : 'text-slate-900'}`}>
+        <span className={`font-medium truncate ${client.optedOut ? 'text-muted' : 'text-primary'}`}>
           {displayName}
-          {client.optedOut && <span className="ml-2 text-xs text-red-400">opted out</span>}
+          {client.optedOut && <span className="ml-2 text-xs text-danger">opted out</span>}
         </span>
         {lastMessage && (
-          <span className="text-xs text-slate-400 whitespace-nowrap">
+          <span className="text-xs text-muted whitespace-nowrap">
             {formatRelative(lastMessage.timestamp)}
           </span>
         )}
       </div>
-      <div className="text-xs text-slate-500 truncate">{client.phone}</div>
+      <div className="text-xs text-muted truncate">{client.phone}</div>
       <div className="flex items-center gap-2 mt-1">
         {lastMessage ? (
           <>
-            <span className="text-xs text-slate-400">{lastMessage.direction === 'inbound' ? '↙' : '↗'}</span>
-            <span className="text-sm text-slate-600 truncate flex-1">{lastMessage.content.slice(0, 60)}</span>
+            <span className="text-xs text-muted"><Icon name={lastMessage.direction === 'inbound' ? 'arrow-down-left' : 'arrow-up-right'} size={14} label={lastMessage.direction === 'inbound' ? 'Received' : 'Sent'} /></span>
+            <span className="text-sm text-secondary truncate flex-1">{lastMessage.content.slice(0, 60)}</span>
           </>
         ) : (
-          <span className="text-sm text-slate-400 italic">Start a new chat</span>
+          <span className="text-sm text-muted italic">Start a new chat</span>
         )}
-        <span className="text-xs text-slate-400 whitespace-nowrap">
+        <span className="text-xs text-muted whitespace-nowrap">
           out:{outboundCount} / in:{inboundCount}
         </span>
       </div>
@@ -104,7 +106,6 @@ function ConversationListRow({
 
 function InboxInner() {
   useRequireAuth();
-  const router = useRouter();
   const searchParams = useSearchParams();
   const selectedId = searchParams.get('client') ?? '';
 
@@ -126,25 +127,29 @@ function InboxInner() {
   const total = pagination?.total ?? 0;
 
   const selectClient = (id: string) => {
-    router.replace(`/messages?client=${encodeURIComponent(id)}`, { scroll: false });
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('client', id);
+    // Next syncs native history updates with useSearchParams without a server navigation.
+    window.history.replaceState(null, '', `/messages?${params.toString()}`);
   };
 
   return (
-    <div className="flex flex-1 min-h-0 bg-slate-100">
+    <div className="app-theme flex h-[calc(100dvh-4rem)] min-h-0 overflow-hidden bg-field">
       {/* Left pane — conversation list */}
-      <aside className="w-[340px] flex-shrink-0 bg-white border-r border-slate-200 flex flex-col min-h-0">
+      <aside className="w-[340px] flex-shrink-0 bg-surface border-r border-line flex flex-col min-h-0">
         {/* Header */}
-        <div className="p-4 border-b border-slate-200">
+        <div className="p-4 border-b border-line">
           <div className="flex items-center justify-between mb-3">
             <div>
-              <h1 className="text-lg font-bold text-slate-900">Inbox</h1>
-              <p className="text-xs text-slate-500">{total} clients</p>
+              <h1 className="text-lg font-bold text-primary">Inbox</h1>
+              <p className="text-xs text-muted">{total} clients</p>
             </div>
             <button
               onClick={() => setShowCompose(true)}
-              className="bg-blue-600 text-white px-3 py-1.5 rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-1 text-sm"
+              title="Compose message" aria-label="Compose message"
+              className="p-1.5 rounded-md enabled:hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-subtle disabled:cursor-not-allowed text-secondary enabled:hover:text-primary"
             >
-              <span>✏️</span> Compose
+              <Icon name="compose" size={16} />
             </button>
           </div>
           <input
@@ -155,26 +160,26 @@ function InboxInner() {
               setSearch(e.target.value);
               setPage(1);
             }}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm text-slate-700 placeholder:text-slate-400"
+            className="w-full px-3 py-2 border border-line-strong rounded-lg focus:ring-2 focus:ring-focus focus:border-focus text-sm text-secondary placeholder:text-muted"
           />
         </div>
 
         {/* List */}
         <div className="flex-1 overflow-y-auto">
           {isLoading && conversations.length === 0 ? (
-            <div className="p-4 text-center text-sm text-slate-400">Loading conversations...</div>
+            <div className="p-4 text-center text-sm text-muted">Loading conversations...</div>
           ) : error ? (
-            <div className="p-4 text-center text-sm text-red-500">
+            <div className="p-4 text-center text-sm text-danger">
               Failed to load conversations.
               <button
                 onClick={() => window.location.reload()}
-                className="block mx-auto mt-2 text-blue-600 hover:text-blue-800"
+                className="block mx-auto mt-2 text-accent hover:text-accent-hover"
               >
                 Reload
               </button>
             </div>
           ) : conversations.length === 0 ? (
-            <div className="p-4 text-center text-sm text-slate-400">
+            <div className="p-4 text-center text-sm text-muted">
               {search ? 'No clients match your search.' : 'No clients yet.'}
             </div>
           ) : (
@@ -191,23 +196,25 @@ function InboxInner() {
 
         {/* Footer — pagination */}
         {totalPages > 1 && (
-          <div className="p-3 border-t border-slate-200 flex items-center justify-between text-sm">
+          <div className="p-3 border-t border-line flex items-center justify-between text-sm">
             <button
               onClick={() => setPage((p) => Math.max(1, p - 1))}
+              title="Previous page" aria-label="Previous page"
               disabled={page <= 1}
-              className="px-3 py-1 rounded text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="p-1.5 rounded-md enabled:hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-subtle disabled:cursor-not-allowed text-secondary"
             >
-              ← Prev
+              <Icon name="arrow-left" size={16} />
             </button>
-            <span className="text-xs text-slate-500">
+            <span className="text-xs text-muted">
               Page {page} of {totalPages}
             </span>
             <button
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              title="Next page" aria-label="Next page"
               disabled={page >= totalPages}
-              className="px-3 py-1 rounded text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="p-1.5 rounded-md enabled:hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-subtle disabled:cursor-not-allowed text-secondary"
             >
-              Next →
+              <Icon name="arrow-right" size={16} />
             </button>
           </div>
         )}
@@ -216,11 +223,11 @@ function InboxInner() {
       {/* Right pane — active thread */}
       <section className="flex-1 min-w-0 min-h-0 flex flex-col">
         {selectedId ? (
-          <ConversationThread clientId={selectedId} />
+          <ConversationThread key={selectedId} clientId={selectedId} />
         ) : (
-          <div className="flex-1 flex items-center justify-center text-slate-400">
+          <div className="flex-1 flex items-center justify-center text-muted">
             <div className="text-center">
-              <div className="text-4xl mb-2">💬</div>
+              <div className="mb-2"><Icon name="messages" size={40} /></div>
               <p className="font-medium">Select a conversation</p>
               <p className="text-sm mt-1">Choose a client from the list to view their messages</p>
             </div>

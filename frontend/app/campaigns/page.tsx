@@ -16,6 +16,9 @@
  *   - MANUAL audience must include at least one recipient id
  */
 
+import { Icon } from '@/lib/components/ui/Icon';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/lib/api';
 import { useState } from 'react';
 import {
   useCampaigns,
@@ -44,6 +47,7 @@ const STATUS_OPTIONS = [
   { value: 'SCHEDULED', label: 'Scheduled' },
   { value: 'RUNNING', label: 'Running' },
   { value: 'COMPLETED', label: 'Completed' },
+  { value: 'CANCELLED', label: 'Cancelled' },
 ];
 
 const AUDIENCE_FILTER_OPTIONS = [
@@ -68,6 +72,11 @@ export default function CampaignsPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  const cache = useQueryClient();
+  const cancel = useMutation({ mutationFn: async (id: string) => {
+    const response = await api.cancelCampaign(id);
+    if (!response.success) throw new Error(response.error);
+  }, onSuccess: () => { void cache.invalidateQueries({ queryKey: ['campaigns'] }); setSuccessMessage('Campaign cancelled. Messages already submitted cannot be recalled.'); }, onError: error => setErrorMessage(error.message) });
   // Data
   const { data, isLoading, error } = useCampaigns({
     status: statusFilter || undefined,
@@ -108,7 +117,7 @@ export default function CampaignsPage() {
       setSendCampaign(null);
       setErrorMessage(null);
       setSuccessMessage(
-        `Sent ${result.recipientCount.toLocaleString()} message${result.recipientCount === 1 ? '' : 's'} for "${sendCampaign?.name ?? 'campaign'}".`
+        `Queued ${result.recipientCount.toLocaleString()} message${result.recipientCount === 1 ? '' : 's'} for "${sendCampaign?.name ?? 'campaign'}".`
       );
     },
     onError: (err) => {
@@ -177,27 +186,27 @@ export default function CampaignsPage() {
   const canDelete = (c: Campaign) => c.status !== 'RUNNING';
   // Sending is allowed whenever the campaign is not already running. COMPLETED
   // / CANCELLED re-sends are permitted by /:id/send (only RUNNING is rejected).
-  const canSend = (c: Campaign) => c.status !== 'RUNNING';
+  const canSend = (c: Campaign) => ['DRAFT', 'SCHEDULED'].includes(c.status);
 
   return (
-    <div className="p-6 max-w-7xl mx-auto">
+    <div className="app-theme p-6 max-w-7xl mx-auto">
       {/* Page Header */}
-      <div className="mb-6 pb-6 border-b border-slate-600 flex justify-between">
+      <div className="mb-6 pb-6 border-b border-line-strong flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Campaigns</h1>
-          <p className="text-slate-300 mt-1">Manage your SMS marketing campaigns</p>
+          <h1 className="text-2xl font-bold text-primary">Campaigns</h1>
+          <p className="text-secondary mt-1">Manage your SMS marketing campaigns</p>
       </div>
         <button
           onClick={handleAddClick}
-          className="bg-blue-600 text-white px-3 py-1.5 rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-1"
+          className="bg-action text-action-foreground px-3 py-1.5 rounded-lg hover:bg-action-hover transition-colors flex items-center gap-1"
         >
-          <span>+</span> New Campaign
+          <Icon name="plus" size={16} /> New Campaign
       </button>
     </div>
 
       {/* Error Banner */}
       {errorMessage && (
-        <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4 mb-4">
+        <div className="bg-danger-soft border border-danger-line text-danger rounded-lg p-4 mb-4">
           <div className="flex justify-between items-start gap-3">
             <div>
               <p className="font-semibold">Something went wrong</p>
@@ -205,10 +214,10 @@ export default function CampaignsPage() {
           </div>
             <button
               onClick={() => setErrorMessage(null)}
-              className="text-red-600 hover:text-red-800 text-xl leading-none"
+              className="text-danger hover:text-danger-hover text-xl leading-none"
               aria-label="Dismiss"
             >
-              ×
+              <Icon name="x" size={16} />
           </button>
         </div>
       </div>
@@ -216,7 +225,7 @@ export default function CampaignsPage() {
 
       {/* Success Banner (after send) */}
       {successMessage && (
-        <div className="bg-green-50 border border-green-200 text-green-800 rounded-lg p-4 mb-4">
+        <div className="bg-success-soft border border-success-line text-success rounded-lg p-4 mb-4">
           <div className="flex justify-between items-start gap-3">
             <div>
               <p className="font-semibold">Campaign sent</p>
@@ -224,22 +233,22 @@ export default function CampaignsPage() {
            </div>
             <button
               onClick={() => setSuccessMessage(null)}
-              className="text-green-700 hover:text-green-900 text-xl leading-none"
+              className="text-success hover:text-success-hover text-xl leading-none"
               aria-label="Dismiss"
             >
-              ×
+              <Icon name="x" size={16} />
            </button>
          </div>
        </div>
       )}
 
       {/* Filters */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 mb-6">
+      <div className="bg-surface rounded-xl shadow-sm border border-line p-4 mb-6">
         <div className="flex flex-wrap items-center gap-4">
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-slate-700 bg-white"
+            className="px-4 py-2 border border-line-strong rounded-lg focus:ring-2 focus:ring-focus focus:border-focus text-secondary bg-surface"
           >
             {STATUS_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -250,7 +259,7 @@ export default function CampaignsPage() {
           <select
             value={audienceFilter}
             onChange={(e) => setAudienceFilter(e.target.value)}
-            className="px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-slate-700 bg-white"
+            className="px-4 py-2 border border-line-strong rounded-lg focus:ring-2 focus:ring-focus focus:border-focus text-secondary bg-surface"
           >
             {AUDIENCE_FILTER_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -266,7 +275,7 @@ export default function CampaignsPage() {
 
       {/* Fetch Error */}
       {error && !isLoading && (
-        <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4">
+        <div className="bg-danger-soft border border-danger-line text-danger rounded-lg p-4">
           <p className="font-semibold">Failed to load campaigns</p>
           <p className="text-sm mt-1">{String(error)}</p>
       </div>
@@ -276,46 +285,46 @@ export default function CampaignsPage() {
       {!isLoading && !error && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {campaigns.length === 0 ? (
-            <div className="col-span-full bg-white rounded-xl shadow-sm border border-slate-200 p-12 text-center">
-              <p className="text-slate-500">No campaigns found</p>
+            <div className="col-span-full bg-surface rounded-xl shadow-sm border border-line p-12 text-center">
+              <p className="text-muted">No campaigns found</p>
           </div>
           ) : (
             campaigns.map((campaign) => (
               <div
                 key={campaign.id}
-                className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-md transition-shadow"
+                className="bg-surface rounded-xl shadow-sm border border-line overflow-hidden hover:shadow-md transition-shadow flex flex-col"
               >
-                <div className="p-6">
+                <div className="p-6 flex-1">
                   <div className="flex items-start justify-between mb-4">
-                    <h3 className="text-lg font-semibold text-slate-900">
+                    <h3 className="text-lg font-semibold text-primary">
                       {campaign.name}
                   </h3>
                     <StatusBadge status={campaign.status} />
                 </div>
                   {campaign.description && (
-                    <p className="text-sm text-slate-600 mb-4 line-clamp-2">
+                    <p className="text-sm text-secondary mb-4 line-clamp-2">
                       {campaign.description}
                 </p>
                   )}
                   <div className="space-y-2">
                     {campaign.template && (
-                      <div className="flex items-center gap-2 text-sm text-slate-500">
-                        <span>📝</span>
+                      <div className="flex items-center gap-2 text-sm text-muted">
+                        <Icon name="templates" size={16} />
                         <span>{campaign.template.name}</span>
                     </div>
                     )}
-                    <div className="flex items-center gap-2 text-sm text-slate-500">
-                      <span>👥</span>
+                    <div className="flex items-center gap-2 text-sm text-muted">
+                      <Icon name="clients" size={16} />
                       <span>{AUDIENCE_LABELS[campaign.audience]}</span>
                       {campaign.audience === 'MANUAL' && (
-                        <span className="text-xs text-slate-400">
+                        <span className="text-xs text-muted">
                           ({campaign.manualRecipientIds.length} selected)
                       </span>
                       )}
                   </div>
                     {campaign.scheduleTime && (
-                      <div className="flex items-center gap-2 text-sm text-slate-500">
-                        <span>📅</span>
+                      <div className="flex items-center gap-2 text-sm text-muted">
+                        <Icon name="calendar" size={16} />
                         <span>
                           {new Date(campaign.scheduleTime).toLocaleDateString('en-US', {
                             weekday: 'short',
@@ -328,8 +337,8 @@ export default function CampaignsPage() {
                     </div>
                     )}
                     {campaign.recurrence && campaign.recurrence !== 'NONE' && (
-                      <div className="flex items-center gap-2 text-sm text-slate-500">
-                        <span>🔄</span>
+                      <div className="flex items-center gap-2 text-sm text-muted">
+                        <Icon name="repeat" size={16} />
                         <span>{campaign.recurrence}</span>
                     </div>
                     )}
@@ -337,46 +346,60 @@ export default function CampaignsPage() {
               </div>
 
                 {/* Stats / Actions footer */}
-                <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+                <div className="px-4 py-4 bg-raised/50 border-t border-line flex items-center justify-between gap-3 overflow-x-auto">
                   {campaign.stats ? (
-                    <div className="flex gap-4 text-sm">
-                      <span className="text-emerald-600">
-                        ✓ {campaign.stats.DELIVERED || 0}
+                    <div className="flex shrink-0 gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap text-success">
+                        <Icon name="check-check" size={16} label="Delivered" /> {campaign.stats.DELIVERED || 0}
                      </span>
-                      <span className="text-purple-600">
-                        → {(campaign.stats.SENT || 0) - (campaign.stats.DELIVERED || 0)}
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap text-purple">
+                        <Icon name="check" size={16} label="Sent" /> {campaign.stats.SENT || 0}
                      </span>
-                      <span className="text-red-500">
-                        ✗ {campaign.stats.FAILED || 0}
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap text-danger">
+                        <Icon name="alert-circle" size={16} label="Failed" /> {campaign.stats.FAILED || 0}
                      </span>
                    </div>
                   ) : (
                     <span />
                   )}
-                  <div className="flex items-center gap-3">
+                  <div className="flex shrink-0 items-center gap-1">
+                    {['RUNNING', 'SCHEDULED'].includes(campaign.status) && (
+                      <button
+                        className="p-1.5 rounded-md text-danger enabled:hover:bg-surface-hover enabled:hover:text-danger-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-subtle disabled:cursor-not-allowed"
+                        title="Cancel campaign"
+                        aria-label="Cancel campaign"
+                        disabled={cancel.isPending}
+                        onClick={() => cancel.mutate(campaign.id)}
+                      >
+                        <Icon name="x" size={16} />
+                      </button>
+                    )}
                     <button
                       onClick={() => handleSendClick(campaign)}
                       disabled={!canSend(campaign)}
-                      title={canSend(campaign) ? 'Send campaign' : 'Campaign is already running'}
-                      className="text-xs text-green-700 hover:text-green-800 font-medium disabled:text-slate-300 disabled:cursor-not-allowed"
+                      title={canSend(campaign) ? 'Send campaign' : 'Send campaign — unavailable for this status'}
+                      aria-label="Send campaign"
+                      className="p-1.5 rounded-md text-success enabled:hover:bg-surface-hover enabled:hover:text-success-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-subtle disabled:cursor-not-allowed"
                     >
-                      Send
+                      <Icon name="campaigns" size={16} />
                 </button>
                     <button
                       onClick={() => handleEditClick(campaign)}
                       disabled={!canEdit(campaign)}
-                      title={canEdit(campaign) ? 'Edit campaign' : 'Cannot edit a running or completed campaign'}
-                      className="text-xs text-blue-600 hover:text-blue-700 font-medium disabled:text-slate-300 disabled:cursor-not-allowed"
+                      title={canEdit(campaign) ? 'Edit campaign' : 'Edit campaign — unavailable for this status'}
+                      aria-label="Edit campaign"
+                      className="p-1.5 rounded-md text-accent enabled:hover:bg-surface-hover enabled:hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-subtle disabled:cursor-not-allowed"
                     >
-                      Edit
+                      <Icon name="edit" size={16} />
                   </button>
                     <button
                       onClick={() => handleDeleteClick(campaign)}
                       disabled={!canDelete(campaign)}
-                      title={canDelete(campaign) ? 'Delete campaign' : 'Cancel the campaign first'}
-                      className="text-xs text-red-600 hover:text-red-700 font-medium disabled:text-slate-300 disabled:cursor-not-allowed"
+                      title={canDelete(campaign) ? 'Delete campaign' : 'Delete campaign — cancel the campaign first'}
+                      aria-label="Delete campaign"
+                      className="p-1.5 rounded-md text-danger enabled:hover:bg-surface-hover enabled:hover:text-danger-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-subtle disabled:cursor-not-allowed"
                     >
-                      Delete
+                      <Icon name="trash" size={16} />
                   </button>
                 </div>
               </div>
@@ -389,7 +412,7 @@ export default function CampaignsPage() {
       {/* Pagination (status filter only; no client-side pagination for audience filter) */}
       {!isLoading && !error && data?.pagination && data.pagination.pages > 1 && !audienceFilter && (
         <div className="mt-6 flex justify-center">
-          <div className="text-sm text-slate-600">
+          <div className="text-sm text-secondary">
             Page {data.pagination.page} of {data.pagination.pages}
         </div>
       </div>
@@ -449,7 +472,7 @@ export default function CampaignsPage() {
         isLoading={deleteCampaign.isPending}
       />
       {/* Send Confirmation */}
-      <SendCampaignModal
+      <SendCampaignModal key={sendCampaign?.id || 'none'}
         campaign={sendCampaign}
         isOpen={!!sendCampaign}
         onConfirm={handleSendConfirm}

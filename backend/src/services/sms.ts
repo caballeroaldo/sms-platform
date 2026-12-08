@@ -1,34 +1,11 @@
-/**
- * SMS Platform - SMS Provider Abstraction Layer
- * Selects the appropriate SMS provider based on configuration
- */
-
-import { SendSMSResult } from '../types/index.js';
+import type { SendSMSResult } from '../types/index.js';
 import { sendSinchSMS } from './sinch.js';
 import { sendSMS as sendTwilioSMS } from './twilio.js';
-import { sendMockSMS } from './mockSms.js';
-import { config } from '../config/index.js';
+import config from '../config/index.js';
 
-/**
- * Send an SMS message using the configured provider
- *
- * Provider selection:
- * - 'sinch': Use Sinch API
- * - 'mock': Use explicit mock (always succeeds)
- * - 'twilio' (default): Use Twilio (with its internal mock mode when credentials missing)
- */
-export async function sendSMS(
-  to: string,
-  body: string
-): Promise<SendSMSResult> {
-  switch (config.smsProvider) {
-    case 'sinch':
-      return await sendSinchSMS(to, body);
-    case 'mock':
-      return await sendMockSMS(to, body);
-    case 'twilio':
-    default:
-      // Fallback to Twilio (includes its own internal mock mode logic)
-      return await sendTwilioSMS(to, body);
-  }
+export function sendSMS(to: string, body: string, provider = config.smsProvider, messageId?: string): Promise<SendSMSResult> {
+  if (!config.smsSendingEnabled) return Promise.resolve({ success: false, error: 'Live SMS sending is disabled' });
+  if (provider === 'sinch') return sendSinchSMS(to, body, messageId);
+  if (provider === 'twilio') return sendTwilioSMS(to, body, messageId);
+  throw new Error('Unsupported SMS provider');
 }

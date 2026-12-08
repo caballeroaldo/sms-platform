@@ -5,9 +5,9 @@
  * Authentication form with email/password login
  */
 
+import { Icon } from '@/lib/components/ui/Icon';
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import { useAuth } from '@/lib/contexts/AuthContext';
 
 export default function LoginPage() {
@@ -58,8 +58,8 @@ export default function LoginPage() {
   // Show loading while checking auth state
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="animate-pulse text-slate-500">Loading...</div>
+      <div className="app-theme min-h-[calc(100dvh-4rem)] flex items-center justify-center bg-canvas">
+        <div className="animate-pulse text-muted">Loading...</div>
       </div>
     );
   }
@@ -72,15 +72,15 @@ export default function LoginPage() {
   const displayError = localError || error;
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-md w-full space-y-8">
+    <div className="app-theme min-h-[calc(100dvh-4rem)] flex items-center justify-center bg-canvas py-8 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-md w-full space-y-6 rounded-2xl border border-line bg-surface p-6 shadow-xl sm:p-8">
         {/* Header */}
         <div>
-          <div className="mx-auto h-12 w-12 text-center text-4xl">📱</div>
-          <h1 className="mt-6 text-center text-3xl font-bold tracking-tight text-slate-900">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center"><Icon name="smartphone" size={40} /></div>
+          <h1 className="mt-6 text-center text-3xl font-bold tracking-tight text-primary">
             SMS Platform
           </h1>
-          <p className="mt-2 text-center text-sm text-slate-600">
+          <p className="mt-2 text-center text-sm text-secondary">
             Sign in to manage your SMS campaigns
           </p>
         </div>
@@ -90,7 +90,7 @@ export default function LoginPage() {
           <div className="rounded-md shadow-sm space-y-4">
             {/* Email Field */}
             <div>
-              <label htmlFor="email" className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="email" className="block text-sm font-medium text-secondary mb-1">
                 Email address
               </label>
               <input
@@ -101,7 +101,7 @@ export default function LoginPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="appearance-none relative block w-full px-3 py-2 border border-slate-300 placeholder-slate-400 text-slate-900 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 focus:z-10 sm:text-sm"
+                className="appearance-none relative block w-full px-3 py-2 border border-line-strong placeholder:text-muted text-primary rounded-lg focus:outline-none focus:ring-2 focus:ring-focus focus:border-focus focus:z-10 sm:text-sm"
                 placeholder="you@example.com"
                 disabled={isSubmitting}
               />
@@ -109,7 +109,7 @@ export default function LoginPage() {
 
             {/* Password Field */}
             <div>
-              <label htmlFor="password" className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="password" className="block text-sm font-medium text-secondary mb-1">
                 Password
               </label>
               <div className="relative">
@@ -121,24 +121,20 @@ export default function LoginPage() {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="appearance-none relative block w-full px-3 py-2 border border-slate-300 placeholder-slate-400 text-slate-900 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 focus:z-10 sm:text-sm pr-10"
+                  className="appearance-none relative block w-full px-3 py-2 border border-line-strong placeholder:text-muted text-primary rounded-lg focus:outline-none focus:ring-2 focus:ring-focus focus:border-focus focus:z-10 sm:text-sm pr-10"
                   placeholder="••••••••"
                   disabled={isSubmitting}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer z-20"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-muted hover:text-primary cursor-pointer z-20"
                 >
                   {showPassword ? (
-                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
-                    </svg>
+                    <Icon name="eye-off" size={20} className="h-5 w-5" />
                   ) : (
-                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                    </svg>
+                    <Icon name="eye" size={20} className="h-5 w-5" />
                   )}
                 </button>
               </div>
@@ -147,15 +143,13 @@ export default function LoginPage() {
 
           {/* Error Message */}
           {displayError && (
-            <div className="rounded-md bg-red-50 p-3">
+            <div className="rounded-md bg-danger-soft p-3">
               <div className="flex">
                 <div className="flex-shrink-0">
-                  <svg className="h-5 w-5 text-red-400" viewBox="0 0 20 20" fill="currentColor">
-                    <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
-                  </svg>
+                  <Icon name="alert-circle" size={20} className="h-5 w-5 text-danger" />
                 </div>
                 <div className="ml-3">
-                  <p className="text-sm text-red-800">{displayError}</p>
+                  <p className="text-sm text-danger">{displayError}</p>
                 </div>
               </div>
             </div>
@@ -166,14 +160,11 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="group relative w-full flex justify-center py-2.5 px-4 border border-transparent text-sm font-medium rounded-lg text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="group relative w-full flex justify-center py-2.5 px-4 border border-line-strong text-sm font-medium rounded-lg text-action-foreground bg-action hover:bg-action-hover focus:outline-none focus:ring-2 focus:ring-focus disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {isSubmitting ? (
                 <span className="flex items-center">
-                  <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                  </svg>
+                  <Icon name="loader" size={20} className="animate-spin -ml-1 mr-3 h-5 w-5 text-action-foreground" />
                   Signing in...
                 </span>
               ) : (
@@ -182,21 +173,9 @@ export default function LoginPage() {
             </button>
           </div>
 
-          {/* Demo Credentials */}
-          <div className="mt-4 p-3 bg-slate-100 rounded-lg">
-            <p className="text-xs text-slate-600 text-center">
-              <strong>Demo credentials:</strong><br />
-              admin@example.com / admin123
-            </p>
-          </div>
         </form>
+        <p className="text-center text-xs text-muted">Forgot your password? Ask your administrator for a private recovery link.</p>
 
-        {/* Back to home link */}
-        <div className="text-center">
-          <Link href="/" className="text-sm text-blue-600 hover:text-blue-500">
-            ← Back to dashboard
-          </Link>
-        </div>
       </div>
     </div>
   );

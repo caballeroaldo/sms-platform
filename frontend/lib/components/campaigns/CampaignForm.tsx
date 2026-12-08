@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from '@/lib/components/ui/Icon';
 import { useMemo } from 'react';
 import { useForm } from '@/lib/hooks/useForm';
 import type { Campaign, CreateCampaignInput, AudienceType } from '@/lib/types';
@@ -25,7 +26,7 @@ const AUDIENCE_OPTIONS: { value: AudienceType; title: string; description: strin
   {
     value: 'ALL',
     title: 'All clients',
-    description: 'Send to every client who has not opted out.',
+    description: 'Send to clients with recorded permission for this message type.',
   },
   {
     value: 'PREV_YEAR_ACTIVE',
@@ -35,7 +36,7 @@ const AUDIENCE_OPTIONS: { value: AudienceType; title: string; description: strin
   {
     value: 'MANUAL',
     title: 'Manual selection',
-    description: 'Pick specific clients below. Opted-out selections are filtered at send time.',
+    description: 'Pick specific clients below. Selections without required permission are excluded at send time.',
   },
 ];
 
@@ -72,58 +73,30 @@ const validateCampaignForm = (values: CreateCampaignInput) => {
 };
 
 export function CampaignForm({ campaign, onSubmit, onCancel, isLoading }: CampaignFormProps) {
-  // Initialize form values from campaign prop or empty values
   const [formState, formHandlers] = useForm<CreateCampaignInput>(
-    {
-      name: '',
-      description: '',
-      templateId: '',
-      scheduleTime: '',
-      recurrence: 'NONE',
-      audience: 'ALL',
-      manualRecipientIds: [],
-    },
-    validateCampaignForm,
-    (_) => {
-      // Reset form when campaign prop changes
-      if (campaign) {
-        // Backend stores scheduleTime as ISO; the input element wants yyyy-MM-ddTHH:mm.
-        const scheduleLocal = campaign.scheduleTime
-          ? toDatetimeLocalValue(campaign.scheduleTime)
-          : '';
-        // YEARLY is in the form's select — preserve whatever the campaign had.
-        const recurrence: 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY' =
-          campaign.recurrence === 'DAILY' || campaign.recurrence === 'WEEKLY' || campaign.recurrence === 'MONTHLY' || campaign.recurrence === 'NONE' || campaign.recurrence === 'YEARLY'
-            ? campaign.recurrence
-            : 'NONE';
-        formHandlers.setFieldValue('name', campaign.name || '');
-        formHandlers.setFieldValue('description', campaign.description || '');
-        formHandlers.setFieldValue('templateId', campaign.templateId || '');
-        formHandlers.setFieldValue('scheduleTime', scheduleLocal);
-        formHandlers.setFieldValue('recurrence', recurrence);
-        formHandlers.setFieldValue('audience', campaign.audience || 'ALL');
-        formHandlers.setFieldValue('manualRecipientIds', campaign.manualRecipientIds ?? []);
-      } else {
-        // Reset to empty values
-        formHandlers.reset();
-      }
-    }
+    { name: campaign?.name || '', description: campaign?.description || '', templateId: campaign?.templateId || '',
+      scheduleTime: campaign?.scheduleTime ? toDatetimeLocalValue(campaign.scheduleTime) : '',
+      recurrence: (campaign?.recurrence || 'NONE') as CreateCampaignInput['recurrence'],
+      audience: campaign?.audience || 'ALL', manualRecipientIds: campaign?.manualRecipientIds || [] },
+    validateCampaignForm
   );
 
-  const { values: formData, errors, isValid } = formState;
+  const { values: formData, errors } = formState;
   const { handleChange, setFieldValue } = formHandlers;
   // Note: reset is available but not used directly in this component
 
   const handleSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!isValid) return;
+    const validation = validateCampaignForm(formData);
+    formHandlers.setErrors(validation);
+    if (Object.keys(validation).length) return;
 
     const submitData: CreateCampaignInput = {
       name: formData.name.trim(),
       ...(formData.description?.trim() && { description: formData.description.trim() }),
-      ...(formData.templateId && { templateId: formData.templateId }),
-      ...(formData.scheduleTime && { scheduleTime: formData.scheduleTime }),
-      ...(formData.recurrence && formData.recurrence !== 'NONE' && { recurrence: formData.recurrence }),
+      templateId: formData.templateId || null,
+      scheduleTime: formData.scheduleTime ? new Date(formData.scheduleTime).toISOString() : null,
+      recurrence: formData.recurrence || 'NONE',
       audience: formData.audience ?? 'ALL',
       ...(formData.audience === 'MANUAL' && { manualRecipientIds: formData.manualRecipientIds ?? [] }),
     };
@@ -166,16 +139,17 @@ export function CampaignForm({ campaign, onSubmit, onCancel, isLoading }: Campai
     : undefined;
   const { data: serverCount, isFetching: isFetchingCount } = useClientCount({
     audience: serverAudience,
+    consentType: templates?.find(template => template.id === formData.templateId)?.category === 'MARKETING' ? 'MARKETING' : 'SMS',
   });
 
   const manualPickedCount = (formData.manualRecipientIds ?? []).length;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
+    <form onSubmit={handleSubmit} className="app-theme space-y-5">
       {/* Basics */}
       <div>
-        <label htmlFor="name" className="block text-sm font-medium text-slate-700 mb-1">
-          Campaign Name <span className="text-red-500">*</span>
+        <label htmlFor="name" className="block text-sm font-medium text-secondary mb-1">
+          Campaign Name <span className="text-danger">*</span>
         </label>
         <input
           type="text"
@@ -184,18 +158,18 @@ export function CampaignForm({ campaign, onSubmit, onCancel, isLoading }: Campai
           value={formData.name}
           onChange={handleChange}
           maxLength={100}
-          className={`w-full px-3 py-2 border rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-slate-700 placeholder:text-slate-400 transition-colors ${
-            errors.name ? 'border-red-300 bg-red-50' : 'border-slate-300'
+          className={`w-full px-3 py-2 border rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent text-secondary placeholder:text-muted transition-colors ${
+            errors.name ? 'border-danger-line bg-danger-soft' : 'border-line-strong'
           }`}
           placeholder="Spring Promo 2026"
         />
         {errors.name && (
-          <p className="mt-1 text-sm text-red-600">{errors.name}</p>
+          <p className="mt-1 text-sm text-danger">{errors.name}</p>
         )}
       </div>
 
       <div>
-        <label htmlFor="description" className="block text-sm font-medium text-slate-700 mb-1">
+        <label htmlFor="description" className="block text-sm font-medium text-secondary mb-1">
           Description
         </label>
         <textarea
@@ -205,19 +179,19 @@ export function CampaignForm({ campaign, onSubmit, onCancel, isLoading }: Campai
           onChange={handleChange}
           rows={2}
           maxLength={500}
-          className={`w-full px-3 py-2 border rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-slate-700 placeholder:text-slate-400 transition-colors resize-none ${
-            errors.description ? 'border-red-300 bg-red-50' : 'border-slate-300'
+          className={`w-full px-3 py-2 border rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent text-secondary placeholder:text-muted transition-colors resize-none ${
+            errors.description ? 'border-danger-line bg-danger-soft' : 'border-line-strong'
           }`}
           placeholder="Optional notes for the team"
         />
         {errors.description && (
-          <p className="mt-1 text-sm text-red-600">{errors.description}</p>
+          <p className="mt-1 text-sm text-danger">{errors.description}</p>
         )}
       </div>
 
       {/* Template */}
       <div>
-        <label htmlFor="templateId" className="block text-sm font-medium text-slate-700 mb-1">
+        <label htmlFor="templateId" className="block text-sm font-medium text-secondary mb-1">
           Template
         </label>
         <select
@@ -225,7 +199,7 @@ export function CampaignForm({ campaign, onSubmit, onCancel, isLoading }: Campai
           name="templateId"
           value={formData.templateId || ''}
           onChange={handleChange}
-          className="w-full px-3 py-2 border border-slate-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-slate-700 placeholder:text-slate-400 transition-colors"
+          className="w-full px-3 py-2 border border-line-strong rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent text-secondary placeholder:text-muted transition-colors"
           disabled={isLoadingTemplates}
         >
           <option value="">— None —</option>
@@ -235,16 +209,16 @@ export function CampaignForm({ campaign, onSubmit, onCancel, isLoading }: Campai
             </option>
           ))}
         </select>
-        <p className="mt-1 text-xs text-slate-500">
-          The campaign can be saved without a template, but it can't be sent until one is assigned.
+        <p className="mt-1 text-xs text-muted">
+          Recurrence uses this time in UTC. The campaign can be saved without a template, but it can&apos;t be sent until one is assigned.
         </p>
       </div>
 
       {/* Schedule */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label htmlFor="scheduleTime" className="block text-sm font-medium text-slate-700 mb-1">
-            Schedule Time
+          <label htmlFor="scheduleTime" className="block text-sm font-medium text-secondary mb-1">
+            Schedule Time (your local timezone)
           </label>
           <input
             type="datetime-local"
@@ -252,17 +226,17 @@ export function CampaignForm({ campaign, onSubmit, onCancel, isLoading }: Campai
             name="scheduleTime"
             value={formData.scheduleTime || ''}
             onChange={handleChange}
-            className={`w-full px-3 py-2 border rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-slate-700 placeholder:text-slate-400 transition-colors ${
-              errors.scheduleTime ? 'border-red-300 bg-red-50' : 'border-slate-300'
+            className={`w-full px-3 py-2 border rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent text-secondary placeholder:text-muted transition-colors ${
+              errors.scheduleTime ? 'border-danger-line bg-danger-soft' : 'border-line-strong'
             }`}
           />
           {errors.scheduleTime && (
-            <p className="mt-1 text-sm text-red-600">{errors.scheduleTime}</p>
+            <p className="mt-1 text-sm text-danger">{errors.scheduleTime}</p>
           )}
         </div>
 
         <div>
-          <label htmlFor="recurrence" className="block text-sm font-medium text-slate-700 mb-1">
+          <label htmlFor="recurrence" className="block text-sm font-medium text-secondary mb-1">
             Recurrence
           </label>
           <select
@@ -270,7 +244,7 @@ export function CampaignForm({ campaign, onSubmit, onCancel, isLoading }: Campai
             name="recurrence"
             value={formData.recurrence || 'NONE'}
             onChange={handleChange}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-slate-700 placeholder:text-slate-400 transition-colors"
+            className="w-full px-3 py-2 border border-line-strong rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent text-secondary placeholder:text-muted transition-colors"
           >
             {RECURRENCE_OPTIONS.map((r) => (
               <option key={r.value} value={r.value}>
@@ -283,7 +257,7 @@ export function CampaignForm({ campaign, onSubmit, onCancel, isLoading }: Campai
 
       {/* Audience */}
       <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">
+        <label className="block text-sm font-medium text-secondary mb-1">
           Audience
         </label>
         <div className="space-y-2">
@@ -293,7 +267,7 @@ export function CampaignForm({ campaign, onSubmit, onCancel, isLoading }: Campai
               <label
                 key={opt.value}
                 className={`flex items-start gap-3 p-3 border rounded-lg cursor-pointer transition-colors ${
-                  checked ? 'border-blue-500 bg-blue-50' : 'border-slate-300 hover:bg-slate-50'
+                  checked ? 'border-accent-line bg-accent-soft' : 'border-line-strong hover:bg-raised'
                 }`}
               >
                 <input
@@ -302,11 +276,11 @@ export function CampaignForm({ campaign, onSubmit, onCancel, isLoading }: Campai
                   value={opt.value}
                   checked={checked}
                   onChange={() => handleAudienceChange(opt.value)}
-                  className="mt-0.5 w-4 h-4 border-slate-300 text-slate-700 placeholder:text-slate-400 focus:ring-blue-500"
+                  className="mt-0.5 w-4 h-4 border-line-strong text-secondary placeholder:text-muted focus:ring-focus"
                 />
                 <span className="flex-1">
-                  <span className="block text-sm font-medium text-slate-900">{opt.title}</span>
-                  <span className="block text-xs text-slate-500 mt-0.5">
+                  <span className="block text-sm font-medium text-primary">{opt.title}</span>
+                  <span className="block text-xs text-muted mt-0.5">
                     {opt.value === 'PREV_YEAR_ACTIVE' ? `${opt.description} (${priorYearLabel})` : opt.description}
                   </span>
                 </span>
@@ -317,18 +291,18 @@ export function CampaignForm({ campaign, onSubmit, onCancel, isLoading }: Campai
 
         {/* Manual picker (only when selected) */}
         {formData.audience !== 'MANUAL' && (
-          <p className="mt-3 pl-7 text-xs text-slate-600" data-testid="audience-count">
+          <p className="mt-3 pl-7 text-xs text-secondary" data-testid="audience-count">
             {formData.audience === 'PREV_YEAR_ACTIVE' && isFetchingCount ? (
-              <span className="text-slate-400">Counting opted-in clients from {priorYearLabel}…</span>
+              <span className="text-muted">Counting eligible clients from {priorYearLabel}…</span>
             ) : formData.audience === 'PREV_YEAR_ACTIVE' && serverCount ? (
               <>
                 Will target{' '}
-                <strong className="text-slate-900">
+                <strong className="text-primary">
                   {serverCount.count.toLocaleString()}
                </strong>{' '}
-                opted-in client{serverCount.count === 1 ? '' : 's'} from {priorYearLabel}.
+                eligible client{serverCount.count === 1 ? '' : 's'} from {priorYearLabel}.
                 {serverCount.count === 0 && (
-                  <span className="block mt-1 text-amber-700">
+                  <span className="block mt-1 text-warning">
                     (audience will be empty — CSV import hasn&apos;t populated taxFiledDate yet.)
                    </span>
                 )}
@@ -336,25 +310,25 @@ export function CampaignForm({ campaign, onSubmit, onCancel, isLoading }: Campai
             ) : formData.audience === 'ALL' && serverCount ? (
               <>
                 Will target{' '}
-                <strong className="text-slate-900">
+                <strong className="text-primary">
                   {serverCount.count.toLocaleString()}
                </strong>{' '}
-                opted-in client{serverCount.count === 1 ? '' : 's'}.
+                eligible client{serverCount.count === 1 ? '' : 's'}.
                 {serverCount.count === 0 && (
-                  <span className="block mt-1 text-amber-700">
-                    (no opted-in clients exist yet.)
+                  <span className="block mt-1 text-warning">
+                    (no eligible clients exist yet.)
                    </span>
                 )}
               </>
             ) : (
-              <span className="text-slate-400">Counting opted-in clients…</span>
+              <span className="text-muted">Counting eligible clients…</span>
             )}
           </p>
         )}
         {formData.audience === 'MANUAL' && (
-          <p className="mt-3 pl-7 text-xs text-slate-600">
+          <p className="mt-3 pl-7 text-xs text-secondary">
             Will target{' '}
-            <strong className="text-slate-900">
+            <strong className="text-primary">
               {manualPickedCount.toLocaleString()}
            </strong>{' '}
             client{manualPickedCount === 1 ? '' : 's'} from your manual selection.
@@ -366,42 +340,40 @@ export function CampaignForm({ campaign, onSubmit, onCancel, isLoading }: Campai
         {formData.audience === 'MANUAL' && (
           <div className="mt-3 pl-7">
             <ClientPicker
+                consentType={templates?.find(template => template.id === formData.templateId)?.category === 'MARKETING' ? 'MARKETING' : 'SMS'}
               selectedIds={formData.manualRecipientIds ?? []}
               onChange={handleManualIdsChange}
             />
             {errors.manualRecipientIds && (
-              <p className="mt-1 text-sm text-red-600">{errors.manualRecipientIds}</p>
+              <p className="mt-1 text-sm text-danger">{errors.manualRecipientIds}</p>
             )}
           </div>
         )}
       </div>
 
       {/* Hint */}
-      <p className="text-xs text-slate-500">
+      <p className="text-xs text-muted">
         Campaigns in DRAFT or SCHEDULED can be edited; RUNNING and COMPLETED campaigns are
         locked because their recipient list has already been resolved.
       </p>
 
       {/* Actions */}
-      <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
+      <div className="flex justify-end gap-3 pt-4 border-t border-line">
         <button
           type="button"
           onClick={onCancel}
           disabled={isLoading}
-          className="px-4 py-2 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors disabled:opacity-50"
+          className="px-4 py-2 text-secondary bg-raised hover:bg-surface-active rounded-lg transition-colors disabled:opacity-50"
         >
           Cancel
         </button>
         <button
           type="submit"
           disabled={isLoading}
-          className="px-4 py-2 text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-2"
+          className="px-4 py-2 text-action-foreground bg-action hover:bg-action-hover rounded-lg transition-colors disabled:opacity-50 flex items-center gap-2"
         >
           {isLoading && (
-            <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-            </svg>
+            <Icon name="loader" size={16} className="animate-spin h-4 w-4" />
           )}
           {isEditMode ? 'Update Campaign' : 'Create Campaign'}
         </button>

@@ -7,7 +7,7 @@
 
 import { useEffect, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { AuthProvider, useAuth } from '@/lib/contexts/AuthContext';
+import { useAuth } from '@/lib/contexts/AuthContext';
 
 interface ProtectedRouteProps {
   children: ReactNode;
@@ -35,8 +35,8 @@ function ProtectedRouteInner({ children, requiredRole }: ProtectedRouteProps) {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="animate-pulse text-slate-500">Loading...</div>
+      <div className="min-h-screen flex items-center justify-center bg-canvas">
+        <div className="animate-pulse text-muted">Loading...</div>
       </div>
     );
   }
@@ -48,10 +48,10 @@ function ProtectedRouteInner({ children, requiredRole }: ProtectedRouteProps) {
   // Check role authorization
   if (requiredRole && user?.role !== requiredRole) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+      <div className="min-h-screen flex items-center justify-center bg-canvas">
         <div className="text-center">
-          <h1 className="text-2xl font-bold text-slate-900 mb-2">Access Denied</h1>
-          <p className="text-slate-600">You don&apos;t have permission to access this page.</p>
+          <h1 className="text-2xl font-bold text-primary mb-2">Access Denied</h1>
+          <p className="text-secondary">You don&apos;t have permission to access this page.</p>
         </div>
       </div>
     );
@@ -62,11 +62,9 @@ function ProtectedRouteInner({ children, requiredRole }: ProtectedRouteProps) {
 
 export function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) {
   return (
-    <AuthProvider>
       <ProtectedRouteInner requiredRole={requiredRole}>
         {children}
       </ProtectedRouteInner>
-    </AuthProvider>
   );
 }
 

@@ -8,12 +8,16 @@
  * GET /messages/client/:clientId  - Get messages for a specific client
  */
 
+import { canMessage } from '../services/consent.js';
 import { Router, Request, Response } from 'express';
 import { clients as dbClients, messages as dbMessages } from '../db/database.js';
 import { authenticate } from '../middleware/index.js';
-import { SendBulkMessageInput, ApiResponse } from '../types/index.js';
-import { sendSMS } from '../services/sms.js';
-import { asyncHandler } from '../utils/asyncHandler.js';
+import { SendBulkMessageInput, ApiResponse, MessageStatus } from '../types/index.js';
+import config from '../config/index.js';
+import { ConsentType, Prisma } from '@prisma/client';
+import { createHash } from 'node:crypto';
+import { renderMessage } from '../services/campaigns.js';
+import { asyncHandler, RequestError } from '../utils/asyncHandler.js';
 import { validateRequest, schemas } from '../utils/validateRequest.js';
 import { formatResponse } from '../utils/formatResponse.js';
 // Direct prisma client for the conversations aggregate (groupBy + distinct findMany),
@@ -23,69 +27,41 @@ import prisma from '../prisma/client.js';
 const router = Router();
 
 router.use(authenticate);
+router.get('/sending-status', (_req, res) => { res.json({ success: true, data: { enabled: config.smsSendingEnabled, provider: config.smsProvider } }); });
 
 /**
  * POST /messages/send-now
  * Send an SMS immediately to one or more clients
  */
 router.post('/send-now', authenticate, validateRequest(schemas.sendBulkMessage), asyncHandler(async (req: Request, res: Response) => {
+  if (!config.smsSendingEnabled) return formatResponse.error(res, 'Live SMS sending is disabled while this app runs locally. No messages were sent or queued.', 503);
   const input = req.body as SendBulkMessageInput;
-
-  const results = { sent: 0, failed: 0, errors: [] as string[] };
-
-  // Process each client
-  for (const clientId of input.clientIds) {
-    try {
-      const client = await dbClients.findUnique(clientId);
-      if (!client) {
-        results.failed++;
-        results.errors.push(`Client ${clientId}: not found`);
-        continue;
-      }
-
-      if (client.optedOut) {
-        results.failed++;
-        results.errors.push(`${client.firstName}: opted out`);
-        continue;
-      }
-
-      // Send via Twilio (or mock if no credentials)
-      const result = await sendSMS(client.phone, input.content);
-
-      // Create message record
-      const message = await dbMessages.create({
-        clientId,
-        content: input.content,
-        status: result.success ? 'DELIVERED' : 'FAILED',
-        campaignId: input.campaignId,
-      });
-
-      // Update with Twilio SID if successful
-      if (result.success) {
-        await dbMessages.update(message.id, {
-          status: 'DELIVERED',
-          twilioSid: result.sid || `mock-${Date.now()}`,
-          sentAt: new Date(),
-        });
-        results.sent++;
-      } else {
-        await dbMessages.update(message.id, {
-          status: 'FAILED',
-          errorMessage: result.error || 'Unknown error',
-        });
-        results.failed++;
-        results.errors.push(`${client.firstName}: ${result.error}`);
-      }
-    } catch (error) {
-      results.failed++;
-      results.errors.push(`${clientId}: ${(error as Error).message}`);
+  if (input.campaignId) return formatResponse.error(res, 'Use the campaign send action for campaign messages', 400);
+  const purpose = input.consentType || 'SMS';
+  if (!Object.values(ConsentType).includes(purpose)) return formatResponse.error(res, 'Invalid message purpose', 400);
+  const key = req.header('Idempotency-Key');
+  if (!key || !/^[a-zA-Z0-9_-]{16,100}$/.test(key)) return formatResponse.error(res, 'A valid Idempotency-Key header is required', 400);
+  const ids = [...new Set(input.clientIds)].sort();
+  const hash = createHash('sha256').update(JSON.stringify({ ids, content: input.content, campaignId: input.campaignId || null, purpose })).digest('hex');
+  const result = await prisma.$transaction(async tx => {
+    const previous = await tx.auditLog.findFirst({ where: { userId: req.user!.id, action: 'message_request', details: { path: ['key'], equals: key } } });
+    if (previous) {
+      const details = previous.details as { hash: string; result: { queued: number; failed: number; errors: string[] } };
+      if (details.hash !== hash) throw new RequestError(409, 'Idempotency key was already used for different message content');
+      return details.result;
     }
-  }
-
-  return formatResponse.success(res, {
-    ...results,
-    errors: results.errors.length > 0 ? results.errors : undefined
-  });
+    const clients = await tx.client.findMany({ where: { id: { in: ids } } });
+    const eligible = clients.filter(client => canMessage(client, purpose));
+    const errors = ids.filter(id => !eligible.some(client => client.id === id)).map(id => `Client ${id}: missing, opted out, or SMS consent not recorded`);
+    if (errors.length) throw new RequestError(400, errors.join('; '));
+    // A single serializable transaction makes request replay independent of the
+    // provider. No provider calls happen in the HTTP request.
+    if (eligible.length) await tx.message.createMany({ data: eligible.map(client => ({ clientId: client.id, content: renderMessage(input.content, client), requiredConsentType: purpose, provider: config.smsProvider, status: 'PENDING', requestKey: `${req.user!.id}:${key}:${client.id}` })) });
+    const result = { queued: eligible.length, sent: 0, failed: errors.length, errors };
+    await tx.auditLog.create({ data: { userId: req.user!.id, actor: req.user!.email, action: 'message_request', details: { key, hash, result } } });
+    return result;
+  }, { isolationLevel: 'Serializable' });
+  return formatResponse.success(res, result, 202);
 }));
 
 /**
@@ -93,23 +69,21 @@ router.post('/send-now', authenticate, validateRequest(schemas.sendBulkMessage),
  * Schedule a message for future delivery
  */
 router.post('/schedule', authenticate, validateRequest(schemas.scheduleMessage), asyncHandler(async (req: Request, res: Response) => {
-  const { clientId, content, campaignId, scheduledAt } = req.body;
+  if (!config.smsSendingEnabled) return formatResponse.error(res, 'Live SMS sending is disabled while this app runs locally.', 503);
+  const { clientId, content, scheduledAt } = req.body;
+  const purpose = req.body.consentType || 'SMS';
+  if (!Object.values(ConsentType).includes(purpose)) return formatResponse.error(res, 'Invalid message purpose', 400);
 
   const client = await dbClients.findUnique(clientId);
   if (!client) {
     return formatResponse.notFound(res, 'Client not found');
   }
 
-  if (client.optedOut) {
-    return formatResponse.error(res, 'Cannot schedule message for opted-out client', 400);
+  if (!canMessage(client, purpose)) {
+    return formatResponse.error(res, 'Recorded SMS and purpose-specific permission are required to schedule a message', 400);
   }
 
-  const message = await dbMessages.create({
-    clientId,
-    content,
-    status: 'PENDING',
-    campaignId,
-  });
+  const message = await prisma.message.create({ data: { clientId, content: renderMessage(content, client), status: 'PENDING', requiredConsentType: purpose, scheduledAt: new Date(scheduledAt), provider: config.smsProvider } });
 
   return formatResponse.success(res, message, 201);
 }));
@@ -119,61 +93,35 @@ router.post('/schedule', authenticate, validateRequest(schemas.scheduleMessage),
  * List messages with pagination and filters
  */
 router.get('/', asyncHandler(async (req: Request, res: Response) => {
-  const query = req.query as Record<string, string | string[] | undefined>;
-  const page = Math.max(1, parseInt(String(query.page || '1'), 10));
-  const limit = Math.min(100, Math.max(1, parseInt(String(query.limit || '50'), 10)));
-  const skip = (page - 1) * limit;
-
-  const clientId = query.clientId as string | undefined;
-  const status = query.status as string | undefined;
-  const clientName = query.search as string | undefined;
-  const direction = query.direction as string | undefined; // 'inbound' or 'outbound'
-
-  // Build filter params
-  const filters: any = {};
-  if (clientId) filters.clientId = clientId;
-  if (status) filters.status = status;
-  if (clientName) filters.clientName = clientName;
-  if (direction) filters.direction = direction;
-
-  // Use Prisma for real database
-  const [messages, total] = await Promise.all([
-    dbMessages.findAll({ skip, take: limit, orderBy: 'desc', where: filters }),
-    dbMessages.count(filters),
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+  const direction = req.query.direction;
+  if (direction && !['inbound', 'outbound'].includes(String(direction))) return formatResponse.error(res, 'Invalid direction', 400);
+  const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+  if (status && !Object.values(MessageStatus).includes(status as MessageStatus)) return formatResponse.error(res, 'Invalid status', 400);
+  const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+  const base: Prisma.MessageWhereInput = {
+    ...(typeof req.query.clientId === 'string' ? { clientId: req.query.clientId } : {}),
+    ...(search ? { client: { OR: [{ firstName: { contains: search, mode: 'insensitive' } }, { lastName: { contains: search, mode: 'insensitive' } }] } } : {}),
+  };
+  const outboundWhere = { ...base, ...(status ? { status: status as MessageStatus } : {}), ...(typeof req.query.campaignId === 'string' ? { campaignId: req.query.campaignId } : {}) };
+  const inboundWhere: Prisma.InboundMessageWhereInput = { ...(typeof req.query.clientId === 'string' ? { clientId: req.query.clientId } : {}), client: base.client };
+  const include = { client: { select: { id: true, firstName: true, lastName: true, phone: true } } };
+  const take = page * limit;
+  const useOutbound = direction !== 'inbound';
+  const useInbound = direction !== 'outbound' && !status && !req.query.campaignId;
+  const [outbound, inbound, outCount, inCount] = await Promise.all([
+    useOutbound ? prisma.message.findMany({ where: outboundWhere, include, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take }) : [],
+    useInbound ? prisma.inboundMessage.findMany({ where: inboundWhere, include, orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }], take }) : [],
+    useOutbound ? prisma.message.count({ where: outboundWhere }) : 0,
+    useInbound ? prisma.inboundMessage.count({ where: inboundWhere }) : 0,
   ]);
-
-  // Fetch client data for each message
-  const messagesWithClients = await Promise.all(
-    messages.map(async (m) => {
-      const client = await dbClients.findUnique(m.clientId);
-      return {
-        id: m.id,
-        clientId: m.clientId,
-        campaignId: m.campaignId,
-        content: m.content,
-        status: m.status,
-        sentAt: m.sentAt,
-        deliveredAt: m.deliveredAt,
-        createdAt: m.createdAt,
-        client: client ? {
-          id: client.id,
-          firstName: client.firstName,
-          lastName: client.lastName,
-          phone: client.phone,
-        } : null,
-      };
-    })
-  );
-
-  return formatResponse.success(res, {
-    messages: messagesWithClients,
-    pagination: {
-      page,
-      limit,
-      total,
-      pages: Math.ceil(total / limit),
-    },
-  });
+  const messages = [
+    ...outbound.map(message => ({ ...message, direction: 'outbound', type: 'outbound' })),
+    ...inbound.map(message => ({ ...message, content: message.body, createdAt: message.receivedAt, campaignId: null, status: null, direction: 'inbound', type: 'inbound' })),
+  ].sort((a,b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id)).slice((page - 1) * limit, page * limit);
+  const total = outCount + inCount;
+  return formatResponse.success(res, { messages, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
 }));
 
 /**
@@ -260,6 +208,7 @@ router.get('/conversations', asyncHandler(async (req: Request, res: Response) =>
         lastName: true,
         phone: true,
         optedOut: true,
+        createdAt: true,
       },
     }),
     prisma.client.count({ where }),
@@ -329,20 +278,11 @@ router.get('/conversations', asyncHandler(async (req: Request, res: Response) =>
   const withMsgClients = baseClients.filter(c => latestByClient.has(c.id));
   const withoutMsgClients = baseClients.filter(c => !latestByClient.has(c.id));
 
-  // STEP 4: Apply pagination across the with/zero boundary
-  const withCount = withMsgClients.length;
-  const withoutCount = withoutMsgClients.length;
-  const total = withCount + withoutCount;
+  withMsgClients.sort((a, b) => new Date(latestByClient.get(b.id)!.timestamp).getTime() - new Date(latestByClient.get(a.id)!.timestamp).getTime() || b.id.localeCompare(a.id));
+  withoutMsgClients.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
+  const total = withMsgClients.length + withoutMsgClients.length;
   const pages = Math.max(1, Math.ceil(total / limit));
-
-  const skipWith = Math.max(0, skip - withoutCount);
-  const takeWith = Math.min(limit - Math.max(0, skip - withoutCount), withCount - skipWith);
-  const skipWithout = Math.max(0, skip - withCount);
-  const takeWithout = Math.min(limit - takeWith, withoutCount - skipWithout);
-
-  const pageWithClients = withMsgClients.slice(skipWith, skipWith + takeWith);
-  const pageWithoutClients = withoutMsgClients.slice(skipWithout, skipWithout + takeWithout);
-  const pageClients = [...pageWithClients, ...pageWithoutClients];
+  const pageClients = [...withMsgClients, ...withoutMsgClients].slice(skip, skip + limit);
 
   // STEP 5: Build final conversation items
   const conversations = pageClients.map((c) => ({
@@ -354,9 +294,8 @@ router.get('/conversations', asyncHandler(async (req: Request, res: Response) =>
       optedOut: c.optedOut,
     },
     lastMessage: latestByClient.get(c.id) ?? null,
-    // TODO: Fix query to get outbound and inbound message counts
-    outboundCount: 0,
-    inboundCount: 0,
+    outboundCount: outboundMsgs.filter(message => message.clientId === c.id).length,
+    inboundCount: inboundMsgs.filter(message => message.clientId === c.id).length,
   }));
 
   return formatResponse.success(res, {

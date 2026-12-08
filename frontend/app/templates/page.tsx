@@ -5,6 +5,7 @@
  * List and manage message templates
  */
 
+import { Icon } from '@/lib/components/ui/Icon';
 import { useState, useMemo } from 'react';
 import {
   useTemplates,
@@ -191,24 +192,24 @@ export default function TemplatesPage() {
   );
 
   return (
-    <div className="p-6 max-w-7xl mx-auto">
+    <div className="app-theme p-6 max-w-7xl mx-auto">
       {/* Page Header - Dark theme matching navigation */}
-      <div className="mb-6 pb-6 border-b border-slate-600 flex justify-between">
+      <div className="mb-6 pb-6 border-b border-line-strong flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Templates</h1>
-          <p className="text-slate-300 mt-1">Message templates with variable support</p>
+          <h1 className="text-2xl font-bold text-primary">Templates</h1>
+          <p className="text-secondary mt-1">Message templates with variable support</p>
        </div>
         <button
           onClick={handleAddClick}
-          className="bg-blue-600 text-white px-3 py-1.5 rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-1"
+          className="bg-action text-action-foreground px-3 py-1.5 rounded-lg hover:bg-action-hover transition-colors flex items-center gap-1"
         >
-          <span>+</span> New Template
+          <Icon name="plus" size={16} /> New Template
        </button>
      </div>
 
       {/* Error Banner */}
       {errorMessage && (
-        <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4 mb-4">
+        <div className="bg-danger-soft border border-danger-line text-danger rounded-lg p-4 mb-4">
           <div className="flex justify-between items-start gap-3">
             <div>
               <p className="font-semibold">Something went wrong</p>
@@ -216,10 +217,10 @@ export default function TemplatesPage() {
            </div>
             <button
               onClick={() => setErrorMessage(null)}
-              className="text-red-600 hover:text-red-800 text-xl leading-none"
+              className="text-danger hover:text-danger-hover text-xl leading-none"
               aria-label="Dismiss"
             >
-              ×
+              <Icon name="x" size={16} />
            </button>
          </div>
        </div>
@@ -227,7 +228,7 @@ export default function TemplatesPage() {
 
       {/* usedIn Banner (delete-server returned 409) */}
       {usedInCampaigns && usedInCampaigns.length > 0 && (
-        <div className="bg-yellow-50 border border-yellow-200 text-yellow-900 rounded-lg p-4 mb-4">
+        <div className="bg-warning-soft border border-warning-line text-warning rounded-lg p-4 mb-4">
           <div className="flex justify-between items-start gap-3">
             <div>
               <p className="font-semibold">
@@ -239,28 +240,28 @@ export default function TemplatesPage() {
                   <li key={c.id}>{c.name}</li>
                 ))}
              </ul>
-              <p className="text-xs mt-2 text-yellow-700">
+              <p className="text-xs mt-2 text-warning">
                 Remove this template from those campaigns first, or delete the campaigns themselves.
              </p>
            </div>
             <button
               onClick={() => setUsedInCampaigns(null)}
-              className="text-yellow-700 hover:text-yellow-900 text-xl leading-none"
+              className="text-warning hover:text-warning-hover text-xl leading-none"
               aria-label="Dismiss"
             >
-              ×
+              <Icon name="x" size={16} />
            </button>
          </div>
        </div>
       )}
 
       {/* Filters */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 mb-6">
+      <div className="bg-surface rounded-xl shadow-sm border border-line p-4 mb-6">
         <div className="flex flex-wrap items-center gap-4">
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-slate-700 bg-white"
+            className="px-4 py-2 border border-line-strong rounded-lg focus:ring-2 focus:ring-focus focus:border-focus text-secondary bg-surface"
           >
             {CATEGORY_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -276,12 +277,12 @@ export default function TemplatesPage() {
 
       {/* Error State */}
       {error && !isLoading && (
-        <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4">
+        <div className="bg-danger-soft border border-danger-line text-danger rounded-lg p-4">
           <p className="font-semibold">Failed to load templates</p>
           <p className="text-sm mt-1">{String(error)}</p>
           <button
             onClick={() => window.location.reload()}
-            className="mt-2 text-sm text-blue-600 hover:text-blue-800"
+            className="mt-2 text-sm text-accent hover:text-accent-hover"
           >
             Click to reload
          </button>
@@ -292,25 +293,25 @@ export default function TemplatesPage() {
       {!isLoading && !error && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {templates.length === 0 ? (
-            <div className="col-span-full bg-white rounded-xl shadow-sm border border-slate-200 p-12 text-center">
-              <p className="text-slate-500">No templates found</p>
+            <div className="col-span-full bg-surface rounded-xl shadow-sm border border-line p-12 text-center">
+              <p className="text-muted">No templates found</p>
            </div>
           ) : (
             templates.map((template) => (
               <div
                 key={template.id}
-                className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-md transition-shadow"
+                className="bg-surface rounded-xl shadow-sm border border-line overflow-hidden hover:shadow-md transition-shadow flex flex-col"
               >
-                <div className="p-6">
+                <div className="p-6 flex-1">
                   <div className="flex items-start justify-between mb-4">
                     <div>
-                      <h3 className="text-lg font-semibold text-slate-900">
+                      <h3 className="text-lg font-semibold text-primary">
                         {template.name}
                      </h3>
                       <StatusBadge status={template.category} size="sm" />
                    </div>
                  </div>
-                  <p className="text-sm text-slate-600 mb-4 whitespace-pre-wrap">
+                  <p className="text-sm text-secondary mb-4 whitespace-pre-wrap">
                     {template.content.length > 150
                       ? template.content.substring(0, 150) + '...'
                       : template.content}
@@ -320,7 +321,7 @@ export default function TemplatesPage() {
                       {template.variables.map((variable) => (
                         <span
                           key={variable}
-                          className="inline-flex items-center px-2 py-1 bg-slate-100 text-slate-700 text-xs rounded font-mono"
+                          className="inline-flex items-center px-2 py-1 bg-raised text-secondary text-xs rounded font-mono"
                         >
                           {`{{${variable}}}`}
                        </span>
@@ -328,28 +329,31 @@ export default function TemplatesPage() {
                    </div>
                   )}
                </div>
-                <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-between items-center">
-                  <span className="text-xs text-slate-500">
+                <div className="px-6 py-4 bg-raised/50 border-t border-line flex justify-between items-center">
+                  <span className="text-xs text-muted">
                     Created {new Date(template.createdAt).toLocaleDateString()}
                  </span>
-                  <div className="flex gap-3">
+                  <div className="flex shrink-0 items-center gap-1">
                     <button
                       onClick={() => handleEditClick(template)}
-                      className="text-xs text-blue-600 hover:text-blue-700 font-medium"
+                      title="Edit template" aria-label="Edit template"
+                      className="p-1.5 rounded-md enabled:hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-subtle disabled:cursor-not-allowed text-accent enabled:hover:text-accent-hover"
                     >
-                      Edit
+                      <Icon name="edit" size={16} />
                    </button>
                     <button
                       onClick={() => handlePreviewClick(template)}
-                      className="text-xs text-slate-600 hover:text-slate-700 font-medium"
+                      title="Preview template" aria-label="Preview template"
+                      className="p-1.5 rounded-md enabled:hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-subtle disabled:cursor-not-allowed text-secondary enabled:hover:text-primary"
                     >
-                      Preview
+                      <Icon name="eye" size={16} />
                    </button>
                     <button
                       onClick={() => handleDeleteClick(template)}
-                      className="text-xs text-red-600 hover:text-red-700 font-medium"
+                      title="Delete template" aria-label="Delete template"
+                      className="p-1.5 rounded-md enabled:hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-subtle disabled:cursor-not-allowed text-danger enabled:hover:text-danger-hover"
                     >
-                      Delete
+                      <Icon name="trash" size={16} />
                    </button>
                  </div>
                </div>
@@ -408,9 +412,9 @@ export default function TemplatesPage() {
             <div className="flex items-center gap-2">
               <StatusBadge status={selectedTemplate.category} size="sm" />
            </div>
-            <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 font-mono text-sm leading-relaxed whitespace-pre-wrap text-slate-800">
+            <div className="bg-raised/50 border border-line rounded-lg p-4 font-mono text-sm leading-relaxed whitespace-pre-wrap text-secondary">
               {previewSegments.length === 0 ? (
-                <span className="text-slate-400 font-sans">(empty template)</span>
+                <span className="text-muted font-sans">(empty template)</span>
               ) : (
                 previewSegments.map((seg, i) =>
                   seg.kind === 'text' ? (
@@ -418,7 +422,7 @@ export default function TemplatesPage() {
                   ) : (
                     <span
                       key={i}
-                      className="inline-block mx-0.5 bg-cyan-50 border border-cyan-200 text-cyan-800 px-1.5 py-0.5 rounded text-xs font-medium"
+                      className="inline-block mx-0.5 bg-cyan-soft border border-cyan-line text-cyan px-1.5 py-0.5 rounded text-xs font-medium"
                     >
                       {camelToLabel(seg.value)}
                    </span>
@@ -427,15 +431,15 @@ export default function TemplatesPage() {
               )}
            </div>
             {previewPlaceholders.length > 0 ? (
-              <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-                <p className="text-xs font-semibold text-blue-900">Variables referenced</p>
-                <p className="text-xs text-blue-800 mt-1 font-mono">
+              <div className="bg-accent-soft border border-accent-line rounded-lg p-3">
+                <p className="text-xs font-semibold text-accent">Variables referenced</p>
+                <p className="text-xs text-accent mt-1 font-mono">
                   {previewPlaceholders.join(', ')}
                </p>
              </div>
             ) : (
-              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-                <p className="text-xs text-slate-600">
+              <div className="bg-raised/50 border border-line rounded-lg p-3">
+                <p className="text-xs text-secondary">
                   No variables — this template will send verbatim.
                </p>
              </div>

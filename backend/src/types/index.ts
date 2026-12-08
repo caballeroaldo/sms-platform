@@ -9,6 +9,7 @@ import { UserRole, ConsentType, TemplateCategory, CampaignStatus, RecurrenceType
 declare global {
   namespace Express {
     interface Request {
+      rawBody?: string;
       user?: {
         id: string;
         email: string;
@@ -95,8 +96,8 @@ export interface RenderTemplateInput {
 export interface CreateCampaignInput {
   name: string;
   description?: string;
-  templateId?: string;
-  scheduleTime?: Date;
+  templateId?: string | null;
+  scheduleTime?: Date | null;
   recurrence?: RecurrenceType;
   audience?: AudienceType;
   manualRecipientIds?: string[];
@@ -118,6 +119,7 @@ export interface SendMessageInput {
 }
 
 export interface SendBulkMessageInput {
+  consentType?: 'SMS' | 'MARKETING' | 'APPOINTMENT_REMINDER' | 'BIRTHDAY_MESSAGE';
   clientIds: string[];
   content: string;
   campaignId?: string;
@@ -138,7 +140,8 @@ export interface SendSMSResult {
   sid?: string;
   error?: string;
   status?: string;
-  mockMode?: boolean;
+  retryable?: boolean;
+  uncertain?: boolean;
 }
 
 // ===========================================

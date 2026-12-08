@@ -3,9 +3,12 @@
  * CRUD operations for clients
  */
 
+import { recordConsent, consentFields, consentWhere } from '../services/consent.js';
+import { randomUUID } from 'node:crypto';
+import { publishNotification } from '../services/notifications.js';
 import express, { Router, Request, Response } from 'express';
 import { clients as db } from '../db/database.js';
-import { authenticate } from '../middleware/index.js';
+import { authenticate, authorize } from '../middleware/index.js';
 import type { CreateClientInput, ApiResponse } from '../types/index.js';
 import { normalizeToE164 } from '../utils/index.js';
 import { buildAudienceWhere } from '../utils/audience.js';
@@ -109,7 +112,9 @@ router.get('/count', asyncHandler(async (req: Request, res: Response) => {
   if (audienceParam !== 'ALL' && audienceParam !== 'PREV_YEAR_ACTIVE') {
     return formatResponse.error(res, 'audience must be one of: ALL, PREV_YEAR_ACTIVE', 400);
   }
-  const where = buildAudienceWhere(audienceParam);
+  const consentType = getQueryString(req, 'consentType') || 'SMS';
+  if (consentType !== 'SMS' && consentType !== 'MARKETING') return formatResponse.error(res, 'Invalid consent type', 400);
+  const where = { AND: [buildAudienceWhere(audienceParam), consentWhere(consentType)] };
   const count = await prisma.client.count({ where });
   return formatResponse.success(res, { count, audience: audienceParam });
 }));
@@ -234,6 +239,8 @@ router.post(
       },
     });
 
+    await prisma.$transaction(tx => publishNotification(tx, `import:${randomUUID()}`, 'import', `Import finished: ${created} created, ${existing} updated, ${skipped.length} skipped, ${errors.length} errors`, '/clients', req.user!.id));
+
     formatResponse.success(res, {
       created,
       existing,
@@ -251,6 +258,38 @@ router.post(
  * Get client by ID
  * PUBLIC - No auth required
  */
+router.get('/:id/consents', asyncHandler(async (req, res) => {
+  const clientId = req.params.id as string;
+  const client = await prisma.client.findUnique({ where: { id: clientId } });
+  if (!client) return formatResponse.notFound(res, 'Client not found');
+  const page = Math.max(1, Number(req.query.page) || 1), take = 25;
+  const [history, total] = await Promise.all([
+    prisma.consent.findMany({ where: { clientId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], skip: (page - 1) * take, take }),
+    prisma.consent.count({ where: { clientId } }),
+  ]);
+  return formatResponse.success(res, { client, history, page, pages: Math.ceil(total / take) });
+}));
+router.post('/:id/consents', asyncHandler(async (req, res) => {
+  const { consentType, status, source, evidence, collectedAt, confirmed } = req.body ?? {};
+  if (!Object.hasOwn(consentFields, consentType) || !['GRANTED', 'REVOKED'].includes(status)
+    || !['written', 'web_form', 'verbal', 'import_review', 'operator'].includes(source)
+    || typeof evidence !== 'string' || evidence.trim().length < 10 || evidence.length > 2000
+    || typeof collectedAt !== 'string' || !Number.isFinite(Date.parse(collectedAt)) || Date.parse(collectedAt) > Date.now() + 60000
+    || (status === 'GRANTED' && confirmed !== true)) {
+    return formatResponse.error(res, 'Choose a permission, source, valid collection date, and evidence of at least 10 characters. Confirm permission before granting it.', 400);
+  }
+  const clientId = req.params.id as string;
+  if (!await prisma.client.findUnique({ where: { id: clientId } })) return formatResponse.notFound(res, 'Client not found');
+  try {
+    const client = await prisma.$transaction(async tx => {
+      const client = await recordConsent(tx, clientId, { consentType, status, source, evidence: evidence.trim(), collectedAt: new Date(collectedAt), recordedBy: req.user!.email });
+      await tx.auditLog.create({ data: { userId: req.user!.id, actor: req.user!.email, action: 'consent_recorded', details: { clientId, consentType, status }, ipAddress: req.ip } });
+      return client;
+    }, { isolationLevel: 'Serializable' });
+    return formatResponse.success(res, client, 201);
+  } catch (error) { return formatResponse.error(res, error instanceof Error && ['Record SMS permission first', 'New permission must be collected for the current phone number', 'New permission must be collected after the last revocation'].includes(error.message) ? error.message : 'Consent changed or could not be recorded. Refresh and try again.', 409); }
+}));
+
 router.get('/:id', asyncHandler(async (req: Request, res: Response) => {
   const id = req.params['id'] as string;
 
@@ -293,14 +332,23 @@ router.put('/:id', authenticate, asyncHandler(async (req: Request, res: Response
     }
   }
 
-  const updated = await db.update(id, {
-    firstName: input.firstName,
-    lastName: input.lastName,
-    phone: input.phone,
-    email: input.email,
-    birthday: input.birthday,
-    notes: input.notes,
-  });
+  const updated = await prisma.$transaction(async tx => {
+    const current = await tx.client.findUniqueOrThrow({ where: { id } });
+    const phoneChanged = input.phone && input.phone !== current.phone;
+    const updated = await tx.client.update({ where: { id }, data: {
+      firstName: input.firstName, lastName: input.lastName, phone: input.phone,
+      email: input.email, birthday: input.birthday === undefined ? undefined : input.birthday ? new Date(input.birthday) : null, notes: input.notes,
+      ...(phoneChanged ? { smsConsentStatus: 'UNKNOWN', marketingConsentStatus: 'UNKNOWN', appointmentConsentStatus: 'UNKNOWN', birthdayConsentStatus: 'UNKNOWN' } : {}),
+    } });
+    if (phoneChanged) {
+      for (const consentType of ['SMS', 'MARKETING', 'APPOINTMENT_REMINDER', 'BIRTHDAY_MESSAGE'] as const) {
+        await tx.consent.create({ data: { clientId: id, consentType, status: 'UNKNOWN', source: 'phone_changed', phone: updated.phone, evidence: 'Phone number changed; permission must be recorded again for the new number.', recordedBy: req.user!.email } });
+      }
+      await tx.message.updateMany({ where: { clientId: id, status: 'PENDING' }, data: { status: 'FAILED', errorMessage: 'Phone number changed; record new permission before resending' } });
+      await tx.auditLog.create({ data: { userId: req.user!.id, actor: req.user!.email, action: 'client_phone_changed', details: { clientId: id }, ipAddress: req.ip } });
+    }
+    return updated;
+  }, { isolationLevel: 'Serializable' });
 
   return formatResponse.success(res, updated);
 }));
@@ -309,7 +357,7 @@ router.put('/:id', authenticate, asyncHandler(async (req: Request, res: Response
  * DELETE /clients/:id
  * Soft delete (opt-out for compliance) - Requires authentication
  */
-router.delete('/:id', authenticate, asyncHandler(async (req: Request, res: Response) => {
+router.delete('/:id', authenticate, authorize('ADMIN'), asyncHandler(async (req: Request, res: Response) => {
     const id = req.params['id'] as string;
 
     const client = await db.findUnique(id);
@@ -321,8 +369,8 @@ router.delete('/:id', authenticate, asyncHandler(async (req: Request, res: Respo
       return formatResponse.error(res, 'Client is already opted out', 400);
     }
 
-    const deleted = await db.delete(id);
-    return formatResponse.success(res, deleted, 200);
+    const deleted = await prisma.$transaction(tx => recordConsent(tx, id, { consentType: 'SMS', status: 'REVOKED', source: 'operator_opt_out', evidence: 'Administrator opted out the client using the Clients page.', recordedBy: req.user!.email, collectedAt: new Date() }), { isolationLevel: 'Serializable' });
+    return res.json({ success: true, data: deleted, message: 'Client opted out' });
 }));
 
 export default router;

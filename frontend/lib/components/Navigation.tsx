@@ -5,39 +5,41 @@
  * Includes auth state from AuthProvider (provided at root layout level)
  */
 
+import { Icon } from '@/lib/components/ui/Icon';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api';
+import { Notifications } from './Notifications';
+import { AccountMenu } from './AccountMenu';
+import { ThemeToggle } from './ThemeToggle';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/contexts/AuthContext';
 
 const navigation = [
-  { name: 'Dashboard', href: '/', icon: '📊' },
-  { name: 'Clients', href: '/clients', icon: '👥' },
-  { name: 'Campaigns', href: '/campaigns', icon: '📨' },
-  { name: 'Templates', href: '/templates', icon: '📝' },
-  { name: 'Messages', href: '/messages', icon: '💬' },
-];
+  { name: 'Dashboard', href: '/', icon: 'dashboard' },
+  { name: 'Clients', href: '/clients', icon: 'clients' },
+  { name: 'Campaigns', href: '/campaigns', icon: 'campaigns' },
+  { name: 'Templates', href: '/templates', icon: 'templates' },
+  { name: 'Messages', href: '/messages', icon: 'messages' },
+] as const;
 
 export function Navigation() {
   const pathname = usePathname();
-  const router = useRouter();
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, error } = useAuth();
 
-  const handleLogout = () => {
-    logout();
-    router.push('/login');
-  };
+  const sending = useQuery({ queryKey: ['sending-status', user?.id], enabled: isAuthenticated, queryFn: async () => { const response = await api.getSendingStatus(); if (!response.success) throw new Error(response.error); return response.data; } });
 
   return (
-    <nav className="bg-slate-900/80 backdrop-blur-sm text-white fixed inset-x-0 top-0 z-50">
+    <nav className="bg-surface/80 backdrop-blur-sm text-primary fixed inset-x-0 top-0 z-50">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex h-16 items-center justify-between">
           <div className="flex items-center">
             <Link href="/" className="flex items-center gap-2 text-xl font-bold">
-              <span className="text-2xl">📱</span>
+              <Icon name="smartphone" size={24} />
               <span>SMS Platform</span>
             </Link>
           </div>
-          <div className="flex space-x-1">
+          {isAuthenticated && <div className="flex space-x-1">
             {navigation.map((item) => {
               const isActive = item.href === '/'
                 ? pathname === '/'
@@ -48,37 +50,33 @@ export function Navigation() {
                   href={item.href}
                   className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
                     isActive
-                      ? 'bg-slate-700 text-white'
-                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                      ? 'bg-surface-hover text-primary'
+                      : 'text-secondary hover:bg-raised hover:text-primary'
                   }`}
                 >
-                  <span>{item.icon}</span>
+                  <Icon name={item.icon} />
                   {item.name}
                 </Link>
               );
             })}
-          </div>
+          </div>}
           <div className="flex items-center gap-4">
+            {!isAuthenticated && <ThemeToggle />}
             {isAuthenticated ? (
               <>
-                <span className="text-xs text-slate-400 bg-slate-800 px-2 py-1 rounded">
-                  {user?.email}
-                </span>
-                <button
-                  onClick={handleLogout}
-                  className="text-sm text-slate-300 hover:text-white transition-colors cursor-pointer"
-                >
-                  Logout
-                </button>
+                <Notifications key={user!.id} />
+                {sending.data?.enabled === false && <span className="text-xs text-warning" title="Clients, templates, and campaigns remain available. No SMS is sent.">Local only · SMS off</span>}
+                {error && <span role="alert" className="text-xs text-danger">{error}</span>}
+                <AccountMenu key={user!.id} />
               </>
-            ) : (
+            ) : pathname !== '/login' ? (
               <Link
                 href="/login"
-                className="text-sm bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg transition-colors"
+                className="text-sm bg-action hover:bg-action-hover text-action-foreground px-4 py-2 rounded-lg transition-colors"
               >
                 Login
               </Link>
-            )}
+            ) : null}
           </div>
         </div>
       </div>

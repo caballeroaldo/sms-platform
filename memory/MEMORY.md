@@ -1,5 +1,9 @@
-# Memory Index
+# Project reference
 
-- [Client data disappearing fix](client-fix-explanation.md) - Fix for client data disappearing after creation due to mock API overwriting real API implementations
-- [Backend-only API](backend-only-api.md) - Frontend API client now exclusively uses backend API with all mock data removed
-- [PERMANENT: Backend-only API required](permanent-backend-only-api.md) - CRITICAL - Frontend API client must exclusively use real backend API to ensure data persistence (DO NOT MODIFY OR REVERT)
+- [Project README](../README.md): local setup and documentation index.
+- [Development and operations](../docs/DEVELOPMENT.md): backend-only persistence, messaging/consent/session rules, recovery, and automated checks.
+- [Progress](../docs/PROGRESS.md): completed changes, verification, and remaining work.
+- [Local testing](../docs/LOCAL_TESTING.md): consent and account walkthrough.
+- [Upgrade](../docs/UPGRADE.md): preserve existing data and review legacy queues.
+
+Runtime data comes from the authenticated backend and PostgreSQL. Do not reintroduce mock API overrides or simulated sends; these previously caused disappearing clients and misleading SMS results. Live sending remains disabled locally. This index replaces the duplicate historical memory notes.

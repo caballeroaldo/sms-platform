@@ -5,7 +5,7 @@
 
 import { Router, Request, Response } from 'express';
 import prisma from '../prisma/client.js';
-import { authenticate } from '../middleware/index.js';
+import { authenticate, authorize } from '../middleware/index.js';
 import { CreateTemplateInput, UpdateTemplateInput, ApiResponse } from '../types/index.js';
 import { TemplateCategory } from '@prisma/client';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -167,6 +167,7 @@ router.put(
 router.delete(
   '/:id',
   authenticate,
+  authorize('ADMIN'),
   asyncHandler(async (req: Request, res: Response) => {
     const id = (req.params as Record<string, string>).id;
 

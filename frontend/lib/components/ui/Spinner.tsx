@@ -1,4 +1,6 @@
 'use client';
+import { Icon } from '@/lib/components/ui/Icon';
+
 
 /**
  * Loading Spinner Component
@@ -17,13 +19,10 @@ const sizeClasses = {
 
 export function Spinner({ size = 'md', className = '' }: SpinnerProps) {
   return (
-    <div
-      className={`${sizeClasses[size]} animate-spin rounded-full border-4 border-slate-200 border-t-blue-600 ${className}`}
-      role="status"
-      aria-label="Loading"
-    >
+    <span className={`inline-flex ${className}`} role="status" aria-label="Loading">
+      <Icon name="loader" className={`${sizeClasses[size]} animate-spin text-accent`} />
       <span className="sr-only">Loading...</span>
-    </div>
+    </span>
   );
 }
 
@@ -31,7 +30,7 @@ export function LoadingScreen({ message = 'Loading...' }: { message?: string }) 
   return (
     <div className="flex flex-col items-center justify-center min-h-[400px] gap-4">
       <Spinner size="lg" />
-      <p className="text-slate-600">{message}</p>
+      <p className="text-secondary">{message}</p>
     </div>
   );
 }

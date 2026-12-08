@@ -5,7 +5,7 @@
 // 4. Fixing FormEvent deprecation warning
 'use client';
 
-import { useEffect } from 'react';
+import { Icon } from '@/lib/components/ui/Icon';
 import { useForm } from '@/lib/hooks/useForm';
 import type { Client, CreateClientInput } from '@/lib/types';
 
@@ -52,33 +52,19 @@ const DEFAULT_CLIENT_VALUES: CreateClientInput = {
 };
 
 export function ClientForm({ client, onSubmit, onCancel, isLoading }: ClientFormProps) {
-  // Initialize form values from client prop or empty values
   const [formState, formHandlers] = useForm<CreateClientInput>(
-    DEFAULT_CLIENT_VALUES,
+    client ? { firstName: client.firstName, lastName: client.lastName, phone: client.phone, email: client.email || '', birthday: client.birthday?.split('T')[0] || '', notes: client.notes || '' } : DEFAULT_CLIENT_VALUES,
     validateClientForm
   );
 
-  // Reset form when client prop changes
-  useEffect(() => {
-    if (client) {
-      formHandlers.setFieldValue('firstName', client.firstName || '');
-      formHandlers.setFieldValue('lastName', client.lastName || '');
-      formHandlers.setFieldValue('phone', client.phone || '');
-      formHandlers.setFieldValue('email', client.email || '');
-      formHandlers.setFieldValue('birthday', client.birthday ? client.birthday.split('T')[0] : '');
-      formHandlers.setFieldValue('notes', client.notes || '');
-    } else {
-      // Reset to empty values
-      formHandlers.reset();
-    }
-  }, [client]);
-
-  const { values: formData, errors, isValid } = formState;
+  const { values: formData, errors } = formState;
   const { handleChange } = formHandlers;
 
   const handleSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!isValid) return;
+    const validation = validateClientForm(formData);
+    formHandlers.setErrors(validation);
+    if (Object.keys(validation).length) return;
 
     // Clean up the data - remove empty strings where optional
     const submitData: CreateClientInput = {
@@ -95,11 +81,11 @@ export function ClientForm({ client, onSubmit, onCancel, isLoading }: ClientForm
   const isEditMode = !!client;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} className="app-theme space-y-4">
       {/* First Name */}
       <div>
-        <label htmlFor="firstName" className="block text-sm font-medium text-slate-700 mb-1">
-          First Name <span className="text-red-500">*</span>
+        <label htmlFor="firstName" className="block text-sm font-medium text-secondary mb-1">
+          First Name <span className="text-danger">*</span>
         </label>
         <input
           type="text"
@@ -107,20 +93,20 @@ export function ClientForm({ client, onSubmit, onCancel, isLoading }: ClientForm
           name="firstName"
           value={formData.firstName}
           onChange={handleChange}
-          className={`w-full px-3 py-2 border rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent text-slate-700 placeholder:text-slate-400 transition-colors ${
-            errors.firstName ? 'border-red-300 bg-red-50' : 'border-slate-300'
+          className={`w-full px-3 py-2 border rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent text-secondary placeholder:text-muted transition-colors ${
+            errors.firstName ? 'border-danger-line bg-danger-soft' : 'border-line-strong'
           }`}
           placeholder="John"
         />
         {errors.firstName && (
-          <p className="mt-1 text-sm text-red-600">{errors.firstName}</p>
+          <p className="mt-1 text-sm text-danger">{errors.firstName}</p>
         )}
       </div>
 
       {/* Last Name */}
       <div>
-        <label htmlFor="lastName" className="block text-sm font-medium text-slate-700 mb-1">
-          Last Name <span className="text-red-500">*</span>
+        <label htmlFor="lastName" className="block text-sm font-medium text-secondary mb-1">
+          Last Name <span className="text-danger">*</span>
         </label>
         <input
           type="text"
@@ -128,18 +114,18 @@ export function ClientForm({ client, onSubmit, onCancel, isLoading }: ClientForm
           name="lastName"
           value={formData.lastName}
           onChange={handleChange}
-          className="w-full px-3 py-2 border border-slate-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent text-slate-700 placeholder:text-slate-400 transition-colors"
+          className="w-full px-3 py-2 border border-line-strong rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent text-secondary placeholder:text-muted transition-colors"
           placeholder="Doe"
         />
         {errors.lastName && (
-          <p className="mt-1 text-sm text-red-600">{errors.lastName}</p>
+          <p className="mt-1 text-sm text-danger">{errors.lastName}</p>
         )}
       </div>
 
       {/* Phone */}
       <div>
-        <label htmlFor="phone" className="block text-sm font-medium text-slate-700 mb-1">
-          Phone Number <span className="text-red-500">*</span>
+        <label htmlFor="phone" className="block text-sm font-medium text-secondary mb-1">
+          Phone Number <span className="text-danger">*</span>
         </label>
         <input
           type="tel"
@@ -147,19 +133,19 @@ export function ClientForm({ client, onSubmit, onCancel, isLoading }: ClientForm
           name="phone"
           value={formData.phone}
           onChange={handleChange}
-          className={`w-full px-3 py-2 border rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent text-slate-700 placeholder:text-slate-400 transition-colors ${
-            errors.phone ? 'border-red-300 bg-red-50' : 'border-slate-300'
+          className={`w-full px-3 py-2 border rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent text-secondary placeholder:text-muted transition-colors ${
+            errors.phone ? 'border-danger-line bg-danger-soft' : 'border-line-strong'
           }`}
           placeholder="+1 555-123-4567"
         />
         {errors.phone && (
-          <p className="mt-1 text-sm text-red-600">{errors.phone}</p>
+          <p className="mt-1 text-sm text-danger">{errors.phone}</p>
         )}
       </div>
 
       {/* Email */}
       <div>
-        <label htmlFor="email" className="block text-sm font-medium text-slate-700 mb-1">
+        <label htmlFor="email" className="block text-sm font-medium text-secondary mb-1">
           Email
         </label>
         <input
@@ -168,19 +154,19 @@ export function ClientForm({ client, onSubmit, onCancel, isLoading }: ClientForm
           name="email"
           value={formData.email}
           onChange={handleChange}
-          className={`w-full px-3 py-2 border rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent text-slate-700 placeholder:text-slate-400 transition-colors ${
-            errors.email ? 'border-red-300 bg-red-50' : 'border-slate-300'
+          className={`w-full px-3 py-2 border rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent text-secondary placeholder:text-muted transition-colors ${
+            errors.email ? 'border-danger-line bg-danger-soft' : 'border-line-strong'
           }`}
           placeholder="john@example.com"
         />
         {errors.email && (
-          <p className="mt-1 text-sm text-red-600">{errors.email}</p>
+          <p className="mt-1 text-sm text-danger">{errors.email}</p>
         )}
       </div>
 
       {/* Birthday */}
       <div>
-        <label htmlFor="birthday" className="block text-sm font-medium text-slate-700 mb-1">
+        <label htmlFor="birthday" className="block text-sm font-medium text-secondary mb-1">
           Birthday
         </label>
         <input
@@ -189,13 +175,13 @@ export function ClientForm({ client, onSubmit, onCancel, isLoading }: ClientForm
           name="birthday"
           value={formData.birthday}
           onChange={handleChange}
-          className="w-full px-3 py-2 border border-slate-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent text-slate-700 placeholder:text-slate-400 transition-colors"
+          className="w-full px-3 py-2 border border-line-strong rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent text-secondary placeholder:text-muted transition-colors"
         />
       </div>
 
       {/* Notes */}
       <div>
-        <label htmlFor="notes" className="block text-sm font-medium text-slate-700 mb-1">
+        <label htmlFor="notes" className="block text-sm font-medium text-secondary mb-1">
           Notes
         </label>
         <textarea
@@ -204,31 +190,28 @@ export function ClientForm({ client, onSubmit, onCancel, isLoading }: ClientForm
           value={formData.notes}
           onChange={handleChange}
           rows={3}
-          className="w-full px-3 py-2 border border-slate-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent text-slate-700 placeholder:text-slate-400 transition-colors resize-none"
+          className="w-full px-3 py-2 border border-line-strong rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-focus focus:border-transparent text-secondary placeholder:text-muted transition-colors resize-none"
           placeholder="Add any additional notes..."
         />
       </div>
 
       {/* Actions */}
-      <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
+      <div className="flex justify-end gap-3 pt-4 border-t border-line">
         <button
           type="button"
           onClick={onCancel}
           disabled={isLoading}
-          className="px-4 py-2 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors disabled:opacity-50"
+          className="px-4 py-2 text-secondary bg-raised hover:bg-surface-active rounded-lg transition-colors disabled:opacity-50"
         >
           Cancel
         </button>
         <button
           type="submit"
           disabled={isLoading}
-          className="px-4 py-2 text-white bg-cyan-600 hover:bg-cyan-700 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-2"
+          className="px-4 py-2 text-action-foreground bg-action hover:bg-action-hover rounded-lg transition-colors disabled:opacity-50 flex items-center gap-2"
         >
           {isLoading && (
-            <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-            </svg>
+            <Icon name="loader" size={16} className="animate-spin h-4 w-4" />
           )}
           {isEditMode ? 'Update Client' : 'Add Client'}
         </button>

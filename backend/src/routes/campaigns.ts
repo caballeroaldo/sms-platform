@@ -2,16 +2,14 @@
  * SMS Platform - Campaign Routes
  */
 
+import { consentWhere, campaignConsent } from '../services/consent.js';
+import { buildAudienceWhere } from '../utils/audience.js';
 import { Router, Request, Response } from 'express';
 import prisma from '../prisma/client.js';
-import { authenticate } from '../middleware/index.js';
-import { CreateCampaignInput, UpdateCampaignInput, ApiResponse } from '../types/index.js';
+import { authenticate, authorize } from '../middleware/index.js';
+import { CreateCampaignInput, UpdateCampaignInput } from '../types/index.js';
 import { AudienceType } from '@prisma/client';
-import {
-  resolveAudienceClientIds,
-  emptyAudienceReason,
-} from '../utils/audience.js';
-import { queueMessage } from '../workers/messageWorker.js';
+import { startCampaign } from '../services/campaigns.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { validateRequest } from '../utils/validateRequest.js';
 import { formatResponse } from '../utils/formatResponse.js';
@@ -34,13 +32,16 @@ router.get('/', asyncHandler(async (req: Request, res: Response) => {
   const [campaigns, total] = await Promise.all([
     prisma.campaign.findMany({
       where, skip, take: limit, orderBy: { createdAt: 'desc' },
-      include: { template: { select: { id: true, name: true, category: true } } },
+      include: { template: { select: { id: true, name: true, category: true, content: true } } },
     }),
     prisma.campaign.count({ where }),
   ]);
 
   return formatResponse.success(res, {
-    campaigns,
+    campaigns: await Promise.all(campaigns.map(async campaign => {
+      const groups = await prisma.message.groupBy({ by: ['status'], where: { campaignId: campaign.id }, _count: { id: true } });
+      return { ...campaign, stats: Object.fromEntries(groups.map(group => [group.status, group._count.id])) };
+    })),
     pagination: { page, limit, total, pages: Math.ceil(total / limit) }
   });
 }));
@@ -74,10 +75,17 @@ router.post(
       },
       include: { template: true },
     });
-    await prisma.auditLog.create({ data: { userId: req.user!.id, actor: req.user!.email, action: 'campaign_created', details: JSON.stringify({ campaignId: campaign.id, audience }), ipAddress: req.ip } });
+    await prisma.auditLog.create({ data: { userId: req.user!.id, actor: req.user!.email, action: 'campaign_created', details: { campaignId: campaign.id, audience }, ipAddress: req.ip } });
     return formatResponse.success(res, campaign, 201);
   })
 );
+
+router.get('/:id/recipients', asyncHandler(async (req, res) => {
+  const campaign = await prisma.campaign.findUnique({ where: { id: req.params.id as string }, include: { template: true } });
+  if (!campaign) return formatResponse.notFound(res, 'Campaign not found');
+  const count = campaign.audience === 'MANUAL' && !campaign.manualRecipientIds.length ? 0 : await prisma.client.count({ where: { AND: [buildAudienceWhere(campaign.audience, campaign.manualRecipientIds), consentWhere(campaignConsent(campaign.template?.category))] } });
+  return formatResponse.success(res, { count });
+}));
 
 router.get('/:id', asyncHandler(async (req: Request, res: Response) => {
   const id = (req.params as Record<string, string>).id;
@@ -123,16 +131,17 @@ router.put(
       data: {
         name: input.name ?? existing.name,
         description: input.description ?? existing.description,
-        templateId: input.templateId ?? existing.templateId,
-        scheduleTime: input.scheduleTime ?? existing.scheduleTime,
+        templateId: input.templateId === undefined ? existing.templateId : input.templateId,
+        scheduleTime: input.scheduleTime === undefined ? existing.scheduleTime : input.scheduleTime,
         recurrence: input.recurrence ?? existing.recurrence,
-        status: input.status ?? existing.status,
+        recurrenceAnchor: input.scheduleTime === undefined ? existing.recurrenceAnchor : input.scheduleTime,
+        status: input.scheduleTime === null ? 'DRAFT' : (input.scheduleTime ? 'SCHEDULED' : existing.status),
         audience: nextAudience,
         manualRecipientIds: input.manualRecipientIds ?? existing.manualRecipientIds ?? [],
       },
       include: { template: true },
     });
-    await prisma.auditLog.create({ data: { userId: req.user!.id, actor: req.user!.email, action: 'campaign_updated', details: JSON.stringify({ campaignId: id, changes: input }), ipAddress: req.ip } });
+    await prisma.auditLog.create({ data: { userId: req.user!.id, actor: req.user!.email, action: 'campaign_updated', details: JSON.parse(JSON.stringify({ campaignId: id, changes: input })), ipAddress: req.ip } });
     return formatResponse.success(res, campaign);
   })
 );
@@ -140,6 +149,7 @@ router.put(
 router.delete(
   '/:id',
   authenticate,
+  authorize('ADMIN'),
   asyncHandler(async (req: Request, res: Response) => {
     const id = (req.params as Record<string, string>).id;
     const campaign = await prisma.campaign.findUnique({ where: { id } });
@@ -151,62 +161,29 @@ router.delete(
     }
     await prisma.message.deleteMany({ where: { campaignId: id } });
     await prisma.campaign.delete({ where: { id } });
-    await prisma.auditLog.create({ data: { userId: req.user!.id, actor: req.user!.email, action: 'campaign_deleted', details: JSON.stringify({ campaignId: id }), ipAddress: req.ip } });
+    await prisma.auditLog.create({ data: { userId: req.user!.id, actor: req.user!.email, action: 'campaign_deleted', details: { campaignId: id }, ipAddress: req.ip } });
     return formatResponse.success(res, { message: 'Campaign deleted' });
   })
 );
+
+router.post('/:id/cancel', asyncHandler(async (req, res) => {
+  const id = String(req.params.id);
+  await prisma.$transaction(async tx => {
+    await tx.campaign.update({ where: { id }, data: { status: 'CANCELLED', armed: false } });
+    await tx.message.updateMany({ where: { campaignId: id, status: 'PENDING' }, data: { status: 'FAILED', errorMessage: 'Campaign cancelled before dispatch' } });
+  });
+  return formatResponse.success(res, { message: 'Campaign cancelled. Already submitted messages cannot be recalled.' });
+}));
 
 router.post(
   '/:id/send',
   authenticate,
   asyncHandler(async (req: Request, res: Response) => {
-    const id = (req.params as Record<string, string>).id;
-    const campaign = await prisma.campaign.findUnique({ where: { id }, include: { template: true } });
-    if (!campaign) {
-      return formatResponse.notFound(res, 'Campaign not found');
+    try {
+      return formatResponse.success(res, await startCampaign(String(req.params.id)), 202);
+    } catch (error) {
+      return formatResponse.error(res, error instanceof Error ? error.message : 'Campaign dispatch failed', 409);
     }
-    if (!campaign.template) {
-      return formatResponse.error(res, 'Campaign has no template', 400);
-    }
-    if (campaign.status === 'RUNNING') {
-      return formatResponse.error(res, 'Campaign is already running', 400);
-    }
-
-    const clients = await resolveAudienceClientIds(campaign);
-    if (clients.length === 0) {
-      return formatResponse.error(res, emptyAudienceReason(campaign.audience), 400);
-    }
-
-    const templateContent = campaign.template.content;
-    // Messages are created as QUEUED (not PENDING) because this route enqueues
-    // them directly for dispatch below. The scheduled-message poller only sweeps
-    // PENDING rows, so creating them QUEUED prevents the poller from double-
-    // dispatching. scheduledAt mirrors scheduleTime: NULL for an immediate
-    // (unscheduled/DRAFT) send, a future timestamp for a SCHEDULED send.
-    const created = await prisma.message.createManyAndReturn({
-      data: clients.map((c) => ({
-        clientId: c.id,
-        campaignId: campaign.id,
-        content: templateContent,
-        status: 'QUEUED' as const,
-        scheduledAt: campaign.scheduleTime ?? null,
-      })),
-    });
-
-    // Enqueue each message for delivery. scheduledFor is set only for a future
-    // SCHEDULED send; omitting it tells BullMQ to process immediately.
-    const phoneById = new Map(clients.map((c) => [c.id, c.phone]));
-    const scheduledFor = campaign.scheduleTime ? new Date(campaign.scheduleTime) : undefined;
-    await Promise.all(
-      created.map((m) =>
-        queueMessage(m.id, m.clientId, phoneById.get(m.clientId)!, m.content, campaign.id, scheduledFor)
-      )
-    );
-
-    await prisma.campaign.update({ where: { id }, data: { status: 'RUNNING' } });
-    await prisma.auditLog.create({ data: { userId: req.user!.id, actor: req.user!.email, action: 'campaign_sent', details: JSON.stringify({ campaignId: id, recipientCount: clients.length, queued: created.length, audience: campaign.audience }), ipAddress: req.ip } });
-
-    return formatResponse.success(res, { campaignId: id, recipientCount: clients.length, queued: created.length });
   })
 );
 

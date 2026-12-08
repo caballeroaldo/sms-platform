@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from '@/lib/components/ui/Icon';
 import { useEffect, useRef, ReactNode } from 'react';
 
 interface ModalProps {
@@ -38,7 +39,7 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalPr
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
+    <div className="app-theme fixed inset-0 z-50 flex items-center justify-center">
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-black/50 backdrop-blur-sm"
@@ -48,18 +49,17 @@ export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalPr
       {/* Modal */}
       <div
         ref={modalRef}
-        className={`relative ${sizeClasses[size]} w-full mx-4 bg-white rounded-xl shadow-2xl transform transition-all animate-in fade-in zoom-in-95 duration-200`}
+        className={`relative ${sizeClasses[size]} w-full mx-4 bg-surface rounded-xl shadow-2xl transform transition-all animate-in fade-in zoom-in-95 duration-200`}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
-          <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
+        <div className="flex items-center justify-between px-6 py-4 border-b border-line">
+          <h2 className="text-lg font-semibold text-primary">{title}</h2>
           <button
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 transition-colors p-1 rounded-lg hover:bg-slate-100"
+            aria-label="Close dialog"
+            className="text-muted hover:text-primary transition-colors p-1 rounded-lg hover:bg-surface-hover"
           >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
+            <Icon name="x" size={20} className="w-5 h-5" />
           </button>
         </div>
 

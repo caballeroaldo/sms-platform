@@ -4,6 +4,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import prisma from '../prisma/client.js';
 import { config } from '../config/index.js';
 import { UserRole, ApiResponse } from '../types/index.js';
 
@@ -12,6 +13,7 @@ import { UserRole, ApiResponse } from '../types/index.js';
  */
 interface JwtPayload {
   userId: string;
+  sid: string;
   email: string;
   role: UserRole;
   iat: number;
@@ -22,51 +24,26 @@ interface JwtPayload {
  * Authentication middleware
  * Validates JWT token and attaches user to request
  */
-export function authenticate(req: Request, res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization;
-
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({
-      success: false,
-      error: 'Authentication required',
-    } as ApiResponse);
-    return;
+export async function authenticate(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : undefined;
+  const cookie = req.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith('sms_session='))?.slice('sms_session='.length);
+  const token = bearer || cookie;
+  if (!token) { res.status(401).json({ success: false, error: 'Authentication required' }); return; }
+  // Cookie sessions require the configured frontend origin for mutations.
+  if (!bearer && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers.origin !== config.frontendUrl) {
+    res.status(403).json({ success: false, error: 'Invalid request origin' }); return;
   }
-
-  const token = authHeader.split(' ')[1];
-
+  let decoded: JwtPayload;
+  try { decoded = jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'] }) as JwtPayload; }
+  catch { res.status(401).json({ success: false, error: 'Session expired or invalid' }); return; }
   try {
-    const decoded = jwt.verify(token, config.jwtSecret) as JwtPayload;
-
-    req.user = {
-      id: decoded.userId,
-      email: decoded.email,
-      role: decoded.role,
-    };
-
+    const session = typeof decoded.sid === 'string' ? await prisma.userSession.findUnique({ where: { id: decoded.sid }, include: { user: true } }) : null;
+    const user = session?.user;
+    if (!session || !user || user.disabledAt || user.id !== decoded.userId || session.expiresAt <= new Date()) { res.status(401).json({ success: false, error: 'User no longer exists' }); return; }
+    req.user = { id: user.id, email: user.email, role: user.role };
+    res.locals.sessionId = session.id;
     next();
-  } catch (error) {
-    if (error instanceof jwt.TokenExpiredError) {
-      res.status(401).json({
-        success: false,
-        error: 'Token expired',
-      } as ApiResponse);
-      return;
-    }
-
-    if (error instanceof jwt.JsonWebTokenError) {
-      res.status(401).json({
-        success: false,
-        error: 'Invalid token',
-      } as ApiResponse);
-      return;
-    }
-
-    res.status(500).json({
-      success: false,
-      error: 'Authentication error',
-    } as ApiResponse);
-  }
+  } catch { res.status(503).json({ success: false, error: 'Authentication service unavailable' }); }
 }
 
 /**
@@ -122,6 +99,6 @@ export const corsOptions = {
   origin: config.frontendUrl,
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
   maxAge: 86400, // 24 hours
 };

@@ -21,12 +21,14 @@
  *     onError (pre-existing app hazard, not introduced here).
  *
  * Height contract: the parent sizes the height; this root is `flex flex-col
- * h-full` so the messages area scrolls and the composer stays pinned.
+ * flex-1 min-h-0` so the messages area scrolls and the composer stays pinned.
  */
 
+import { hasSmsPermission } from '@/lib/consent';
+import { Icon } from '@/lib/components/ui/Icon';
 import { useState, useRef, useEffect } from 'react';
 import { useClient, useConversation, useSendMessage } from '@/lib/hooks/useApi';
-import { LoadingScreen, StatusBadge } from '@/lib/components/ui';
+import { LoadingScreen } from '@/lib/components/ui';
 import type { ConversationMessage } from '@/lib/types';
 
 interface ConversationThreadProps {
@@ -107,7 +109,7 @@ export function ConversationThread({ clientId }: ConversationThreadProps) {
   });
 
   const [messageText, setMessageText] = useState('');
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
 
   if (clientError) console.error('Client fetch error:', clientError);
   if (messagesError) console.error('Messages fetch error:', messagesError);
@@ -121,11 +123,12 @@ export function ConversationThread({ clientId }: ConversationThreadProps) {
 
   // Auto-scroll to bottom when messages arrive or the selected client changes.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const container = messagesContainerRef.current;
+    container?.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
   }, [messages.length, clientId]);
 
   const handleSend = () => {
-    if (!messageText.trim() || !client) return;
+    if (!messageText.trim() || !client || !hasSmsPermission(client)) return;
     sendMessage.mutate({ clientIds: [client.id], content: messageText.trim() });
   };
 
@@ -143,11 +146,11 @@ export function ConversationThread({ clientId }: ConversationThreadProps) {
   if (!client) {
     return (
       <div className="p-6 max-w-4xl mx-auto">
-        <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4">
+        <div className="bg-danger-soft border border-danger-line text-danger rounded-lg p-4">
           <p className="font-semibold">Client not found.</p>
           <p className="text-sm mt-1">Client ID: {clientId}</p>
           {clientError && (
-            <p className="text-sm mt-2 text-red-600">Error: {String(clientError)}</p>
+            <p className="text-sm mt-2 text-danger">Error: {String(clientError)}</p>
           )}
         </div>
       </div>
@@ -157,32 +160,33 @@ export function ConversationThread({ clientId }: ConversationThreadProps) {
   const messageGroups = groupMessagesByDate(messages);
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
       {/* Header */}
-      <div className="flex items-center gap-4 p-4 bg-white border-b border-slate-200 shadow-sm">
+      <div className="flex shrink-0 items-center gap-4 p-4 bg-surface border-b border-line shadow-sm">
         <div className="flex items-center gap-3 flex-1">
-          <div className="w-10 h-10 bg-slate-200 rounded-full flex items-center justify-center text-slate-600 font-semibold">
+          <div className="w-10 h-10 bg-surface-hover rounded-full flex items-center justify-center text-secondary font-semibold">
             {client.firstName[0]}{client.lastName[0]}
           </div>
           <div>
-            <h1 className="font-semibold text-slate-900">
+            <h1 className="font-semibold text-primary">
               {client.firstName} {client.lastName}
             </h1>
-            <p className="text-sm text-slate-500">{client.phone}</p>
+            <p className="text-sm text-muted">{client.phone}</p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <StatusBadge status={client.optedOut ? 'FAILED' : 'DELIVERED'} size="sm" />
+          <span className="text-xs text-secondary">{client.optedOut ? 'SMS opted out' : hasSmsPermission(client) ? 'SMS enabled' : 'SMS consent needed'}</span>
         </div>
       </div>
 
+      {sendMessage.error && <p role="alert" className="p-3 text-sm text-danger">{sendMessage.error.message}</p>}
       {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto bg-slate-50">
+      <div ref={messagesContainerRef} className="flex-1 min-h-0 overflow-y-auto bg-field">
         {messages.length === 0 ? (
-          <div className="flex items-center justify-center h-full text-slate-400">
+          <div className="flex items-center justify-center h-full text-muted">
             <div className="text-center">
-              <div className="text-4xl mb-2">💬</div>
+              <div className="mb-2"><Icon name="messages" size={40} /></div>
               <p>No messages yet</p>
               <p className="text-sm mt-1">Start the conversation by sending a message below</p>
             </div>
@@ -193,7 +197,7 @@ export function ConversationThread({ clientId }: ConversationThreadProps) {
               <div key={group.date}>
                 {/* Date Separator */}
                 <div className="flex justify-center my-4">
-                  <span className="bg-slate-200/80 text-slate-600 text-xs px-3 py-1 rounded-full">
+                  <span className="bg-surface-hover/80 text-secondary text-xs px-3 py-1 rounded-full">
                     {formatDateHeader(group.date)}
                   </span>
                 </div>
@@ -213,7 +217,7 @@ export function ConversationThread({ clientId }: ConversationThreadProps) {
                           {/* Avatar for inbound messages */}
                           <div className="flex-shrink-0">
                             {showAvatar && (
-                              <div className="w-8 h-8 bg-blue-500 rounded-full flex items-center justify-center text-white text-sm font-medium">
+                              <div className="w-8 h-8 bg-action rounded-full flex items-center justify-center text-action-foreground text-sm font-medium">
                                 {client.firstName[0]}{client.lastName[0]}
                               </div>
                             )}
@@ -224,30 +228,30 @@ export function ConversationThread({ clientId }: ConversationThreadProps) {
                             <div
                               className={`px-4 py-2 rounded-2xl ${
                                 isOutbound
-                                  ? 'bg-blue-500 text-white rounded-br-md'
+                                  ? 'bg-accent-soft text-accent border border-accent-line rounded-br-md'
                                   : msg.status === 'FAILED'
-                                  ? 'bg-red-100 text-red-800 rounded-bl-md border border-red-200'
-                                  : 'bg-white text-slate-800 rounded-bl-md border border-slate-200'
+                                  ? 'bg-danger-soft text-danger rounded-bl-md border border-danger-line'
+                                  : 'bg-surface text-secondary rounded-bl-md border border-line'
                               }`}
                             >
                               <p className="whitespace-pre-wrap break-words">{msg.content}</p>
                             </div>
 
                             {/* Message meta */}
-                            <div className={`flex items-center gap-2 text-xs text-slate-400 ${isOutbound ? 'justify-end' : ''}`}>
+                            <div className={`flex items-center gap-2 text-xs text-muted ${isOutbound ? 'justify-end' : ''}`}>
                               <span>{formatTime(msg.createdAt)}</span>
                               {isOutbound && (
                                 <span className="flex items-center">
-                                  {msg.status === 'PENDING' && '○'}
-                                  {msg.status === 'QUEUED' && '◐'}
-                                  {msg.status === 'SENT' && '●'}
-                                  {msg.status === 'DELIVERED' && '✓'}
-                                  {msg.status === 'DELIVERED' && <span className="ml-0.5 text-blue-600">✓</span>}
-                                  {msg.status === 'FAILED' && <span className="text-red-500">!</span>}
+                                  <Icon
+                                    name={msg.status === 'DELIVERED' ? 'check-check' : msg.status === 'FAILED' ? 'alert-circle' : msg.status === 'SENT' ? 'check' : 'clock'}
+                                    size={14}
+                                    label={msg.status || 'Pending'}
+                                    className={msg.status === 'FAILED' ? 'text-danger' : msg.status === 'DELIVERED' ? 'text-accent' : ''}
+                                  />
                                 </span>
                               )}
                               {!isOutbound && msg.status === 'FAILED' && (
-                                <span className="text-red-500">Failed</span>
+                                <span className="text-danger">Failed</span>
                               )}
                             </div>
                           </div>
@@ -260,11 +264,10 @@ export function ConversationThread({ clientId }: ConversationThreadProps) {
             ))}
           </div>
         )}
-        <div ref={messagesEndRef} />
       </div>
 
       {/* Input Area */}
-      <div className="p-4 bg-white border-t border-slate-200">
+      <div className="shrink-0 p-4 bg-surface border-t border-line">
         <div className="flex items-end gap-3">
           <div className="flex-1 relative">
             <textarea
@@ -273,38 +276,37 @@ export function ConversationThread({ clientId }: ConversationThreadProps) {
               onKeyDown={handleKeyDown}
               placeholder="Type a message..."
               rows={1}
-              className="w-full px-4 py-3 border border-slate-300 rounded-2xl resize-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 focus:outline-none text-slate-700 placeholder:text-slate-400"
+              className="w-full px-4 py-3 border border-line-strong rounded-2xl resize-none focus:ring-2 focus:ring-focus focus:border-focus focus:outline-none text-secondary placeholder:text-muted"
               style={{ minHeight: '48px', maxHeight: '120px' }}
             />
           </div>
 
           <button
             onClick={handleSend}
-            disabled={!messageText.trim() || sendMessage.isPending || client.optedOut}
+            disabled={!messageText.trim() || sendMessage.isPending || !hasSmsPermission(client)}
             className={`p-3 rounded-full transition-colors ${
-              client.optedOut
-                ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+              !hasSmsPermission(client)
+                ? 'bg-surface-hover text-muted cursor-not-allowed'
                 : messageText.trim()
-                ? 'bg-blue-500 text-white hover:bg-blue-600'
-                : 'bg-slate-200 text-slate-400'
+                ? 'bg-action text-action-foreground hover:bg-action-hover'
+                : 'bg-surface-hover text-muted'
             }`}
+            title="Send message"
             aria-label="Send message"
           >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-            </svg>
+            <Icon name="campaigns" size={20} className="w-5 h-5" />
           </button>
         </div>
 
         {/* Opted out notice */}
-        {client.optedOut && (
-          <p className="text-xs text-red-500 mt-2 text-center">
-            This client has opted out and cannot receive messages.
+        {!hasSmsPermission(client) && (
+          <p className="text-xs text-danger mt-2 text-center">
+            {client.optedOut ? 'This client has opted out and cannot receive messages.' : 'Record SMS permission on the Clients page before sending.'}
           </p>
         )}
 
         {/* Character count */}
-        <p className="text-xs text-slate-400 mt-2 text-center">
+        <p className="text-xs text-muted mt-2 text-center">
           {messageText.length} / 160 characters
         </p>
       </div>

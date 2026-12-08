@@ -10,15 +10,15 @@
  *   3. Confirmation   — explicit checkbox required to enable the Send CTA,
  *                       labeled with the resolved recipient count
  *
- * The recipient count comes from useClientCount for ALL and PREV_YEAR_ACTIVE
- * audiences. For MANUAL the count is computed locally from the campaign's
- * manualRecipientIds intersected with the opted-out list (the form already
- * warns about opted-out picks).
+ * Recipient eligibility is counted on the server for the saved campaign,
+ * including SMS/purpose permission and manual audience exclusions.
  */
 
-import { useMemo, useState, useEffect } from 'react';
+import { Icon } from '@/lib/components/ui/Icon';
+import { useMemo, useState } from 'react';
 import { Modal } from '@/lib/components/Modal';
-import { useClientCount } from '@/lib/hooks/useApi';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api';
 import type { Campaign, AudienceType } from '@/lib/types';
 
 interface SendCampaignModalProps {
@@ -29,7 +29,6 @@ interface SendCampaignModalProps {
   isLoading?: boolean;
   // Count of currently opted-out clients among the picked MANUAL recipients.
   // Page passes this in; the modal doesn't fetch clients itself.
-  manualOptedOutCount?: number;
 }
 
 const AUDIENCE_LABELS: Record<AudienceType, string> = {
@@ -71,24 +70,20 @@ export function SendCampaignModal({
   onConfirm,
   onCancel,
   isLoading,
-  manualOptedOutCount = 0,
+
 }: SendCampaignModalProps) {
   // Confirmation checkbox resets each time the modal target changes.
   const [confirmed, setConfirmed] = useState(false);
-  useEffect(() => {
-    if (!isOpen) setConfirmed(false);
-  }, [isOpen, campaign?.id]);
+
 
   // For ALL and PREV_YEAR_ACTIVE, ask the server how many opted-in clients
   // would be targeted. MANUAL is computed locally because the picked
   // recipient ids live on the campaign itself.
-  const countAudience = campaign?.audience === 'PREV_YEAR_ACTIVE' ? 'PREV_YEAR_ACTIVE' : 'ALL';
-  const { data: serverCount, isFetching: isFetchingCount } = useClientCount({
-    audience: countAudience,
+  const { data: serverCount, isFetching: isFetchingCount, error: countError } = useQuery({
+    queryKey: ['campaign-recipients', campaign?.id], enabled: !!campaign && isOpen,
+    queryFn: async () => { const response = await api.getCampaignRecipients(campaign!.id); if (!response.success || !response.data) throw new Error(response.error || 'Could not count eligible clients'); return response.data; },
+    staleTime: 0,
   });
-
-  const manualPickedCount = campaign?.audience === 'MANUAL' ? (campaign.manualRecipientIds ?? []).length : 0;
-  const manualEligibleCount = Math.max(0, manualPickedCount - manualOptedOutCount);
 
   const previewContent = campaign?.template?.name
     ? (campaign.template as { content?: string }).content ?? ''
@@ -102,13 +97,10 @@ export function SendCampaignModal({
     [previewContent, hasTemplateContent]
   );
 
-  const recipientCount: number | null =
-    campaign?.audience === 'MANUAL'
-      ? manualEligibleCount
-      : serverCount?.count ?? null;
+  const recipientCount: number | null = serverCount?.count ?? null;
 
   const noTemplate = !!campaign && !campaign.templateId;
-  const sendEnabled = !!campaign && !noTemplate && confirmed && (recipientCount ?? 0) > 0 && !isLoading;
+  const sendEnabled = !!campaign && !noTemplate && confirmed && (recipientCount ?? 0) > 0 && !isLoading && !isFetchingCount && !countError;
 
   return (
     <Modal
@@ -118,32 +110,34 @@ export function SendCampaignModal({
       size="lg"
     >
       {!campaign ? (
-        <p className="text-sm text-slate-500">No campaign selected</p>
+        <p className="text-sm text-muted">No campaign selected</p>
       ) : (
         <div className="space-y-5">
+          {countError && <p role="alert" className="text-sm text-danger">{countError.message}</p>}
+          <p className="text-xs text-muted">Recipients need recorded SMS permission. Marketing templates also require marketing permission.</p>
           {/* Section 1: Overview */}
           <section>
-            <h3 className="text-sm font-semibold text-slate-900 mb-2">Overview</h3>
+            <h3 className="text-sm font-semibold text-primary mb-2">Overview</h3>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-sm">
               <div>
-                <dt className="text-slate-500">Audience</dt>
-                <dd className="text-slate-900 font-medium">{AUDIENCE_LABELS[campaign.audience]}</dd>
+                <dt className="text-muted">Audience</dt>
+                <dd className="text-primary font-medium">{AUDIENCE_LABELS[campaign.audience]}</dd>
              </div>
               <div>
-                <dt className="text-slate-500">Recipients</dt>
-                <dd className="text-slate-900 font-medium">
+                <dt className="text-muted">Recipients</dt>
+                <dd className="text-primary font-medium">
                   {recipientCount === null ? (
-                    <span className="text-slate-400">
+                    <span className="text-muted">
                       {isFetchingCount ? 'Counting…' : '—'}
                    </span>
                   ) : (
                     <>
                       {recipientCount.toLocaleString()}{' '}
-                      <span className="text-xs text-slate-500 font-normal">opted-in</span>
+                      <span className="text-xs text-muted font-normal">with required permission</span>
                       {campaign.audience === 'MANUAL' &&
-                        manualOptedOutCount > 0 && (
-                          <span className="text-xs text-amber-700 font-normal ml-1">
-                            ({manualOptedOutCount} of {manualPickedCount} picked are opted out)
+                        ((campaign?.manualRecipientIds?.length ?? 0) - (serverCount?.count ?? 0)) > 0 && (
+                          <span className="text-xs text-warning font-normal ml-1">
+                            ({Math.max(0, (campaign?.manualRecipientIds?.length ?? 0) - (serverCount?.count ?? 0))} of {(campaign?.manualRecipientIds?.length ?? 0)} picked lack required permission)
                          </span>
                         )}
                     </>
@@ -152,10 +146,10 @@ export function SendCampaignModal({
              </div>
               {campaign.scheduleTime && (
                 <div className="sm:col-span-2">
-                  <dt className="text-slate-500">Schedule</dt>
-                  <dd className="text-slate-900 font-medium">
+                  <dt className="text-muted">Schedule</dt>
+                  <dd className="text-primary font-medium">
                     {new Date(campaign.scheduleTime).toLocaleString()}
-                    <span className="text-xs text-slate-500 font-normal ml-2">
+                    <span className="text-xs text-muted font-normal ml-2">
                       (delivered when the worker pulls the row)
                    </span>
                  </dd>
@@ -166,29 +160,29 @@ export function SendCampaignModal({
 
           {/* Section 2: Message preview */}
           <section>
-            <h3 className="text-sm font-semibold text-slate-900 mb-2">
+            <h3 className="text-sm font-semibold text-primary mb-2">
               Message Preview
               {campaign.template && (
-                <span className="ml-2 text-xs font-normal text-slate-500">
+                <span className="ml-2 text-xs font-normal text-muted">
                   using template &ldquo;{campaign.template.name}&rdquo;
                </span>
               )}
            </h3>
             {noTemplate ? (
-              <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg p-3 text-sm">
+              <div className="bg-danger-soft border border-danger-line text-danger rounded-lg p-3 text-sm">
                 This campaign has no template assigned. Edit the campaign and pick one
                 before sending.
              </div>
             ) : !hasTemplateContent && campaign.templateId ? (
-              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-sm text-slate-600">
+              <div className="bg-raised/50 border border-line rounded-lg p-3 text-sm text-secondary">
                 Template content isn&apos;t loaded on this campaign card. The full
                 content is available on the templates page; the send will use the
                 stored template.
              </div>
             ) : (
-              <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 font-mono text-sm leading-relaxed whitespace-pre-wrap text-slate-800">
+              <div className="bg-raised/50 border border-line rounded-lg p-4 font-mono text-sm leading-relaxed whitespace-pre-wrap text-secondary">
                 {previewSegments.length === 0 ? (
-                  <span className="text-slate-400 font-sans">(empty template)</span>
+                  <span className="text-muted font-sans">(empty template)</span>
                 ) : (
                   previewSegments.map((seg, i) =>
                     seg.kind === 'text' ? (
@@ -196,7 +190,7 @@ export function SendCampaignModal({
                     ) : (
                       <span
                         key={i}
-                        className="inline-block mx-0.5 bg-cyan-50 border border-cyan-200 text-cyan-800 px-1.5 py-0.5 rounded text-xs font-medium"
+                        className="inline-block mx-0.5 bg-cyan-soft border border-cyan-line text-cyan px-1.5 py-0.5 rounded text-xs font-medium"
                       >
                         {camelToLabel(seg.value)}
                      </span>
@@ -209,19 +203,19 @@ export function SendCampaignModal({
 
           {/* Section 3: Confirmation */}
           {!noTemplate && recipientCount !== null && recipientCount === 0 && (
-            <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-lg p-3 text-sm">
+            <div className="bg-warning-soft border border-warning-line text-warning rounded-lg p-3 text-sm">
               Resolved audience is empty — sending would be a no-op. Edit the
               campaign to broaden the audience or pick different recipients.
            </div>
           )}
           {!noTemplate && (
-            <label className="flex items-start gap-2 select-none text-sm text-slate-700">
+            <label className="flex items-start gap-2 select-none text-sm text-secondary">
               <input
                 type="checkbox"
                 checked={confirmed}
                 onChange={(e) => setConfirmed(e.target.checked)}
                 disabled={!!noTemplate || (recipientCount ?? 0) === 0}
-                className="mt-0.5 w-4 h-4 border-slate-300 text-blue-600 focus:ring-blue-500"
+                className="mt-0.5 w-4 h-4 border-line-strong text-accent focus:ring-focus"
               />
               <span>
                 I understand this will create{' '}
@@ -234,12 +228,12 @@ export function SendCampaignModal({
           )}
 
           {/* Actions */}
-          <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
+          <div className="flex justify-end gap-3 pt-4 border-t border-line">
             <button
               type="button"
               onClick={onCancel}
               disabled={isLoading}
-              className="px-4 py-2 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors disabled:opacity-50"
+              className="px-4 py-2 text-secondary bg-raised hover:bg-surface-active rounded-lg transition-colors disabled:opacity-50"
             >
               Cancel
            </button>
@@ -247,13 +241,10 @@ export function SendCampaignModal({
               type="button"
               onClick={onConfirm}
               disabled={!sendEnabled}
-              className="px-4 py-2 text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              className="px-4 py-2 text-action-foreground bg-action hover:bg-action-hover rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
             >
               {isLoading && (
-                <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-               </svg>
+                <Icon name="loader" size={16} className="animate-spin h-4 w-4" />
               )}
               Send Campaign
            </button>

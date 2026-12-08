@@ -38,19 +38,19 @@ describe('StatusBadge', () => {
   it('should render failed status with red background', () => {
     render(<StatusBadge status="FAILED" />);
     const badge = screen.getByText('FAILED');
-    expect(badge).toHaveClass('text-red-700');
+    expect(badge).toHaveClass('text-danger');
   });
 
   it('should render delivered status with green background', () => {
     render(<StatusBadge status="DELIVERED" />);
     const badge = screen.getByText('DELIVERED');
-    expect(badge).toHaveClass('text-emerald-700');
+    expect(badge).toHaveClass('text-success');
   });
 });
 
 describe('StatCard', () => {
   it('should render title and value', () => {
-    render(<StatCard title="Total Clients" value={100} icon="👥" />);
+    render(<StatCard title="Total Clients" value={100} icon="clients" />);
     expect(screen.getByText('Total Clients')).toBeInTheDocument();
     expect(screen.getByText('100')).toBeInTheDocument();
   });
@@ -61,7 +61,7 @@ describe('StatCard', () => {
         title="Messages"
         value={500}
         subtitle="Sent this month"
-        icon="📨"
+        icon="campaigns"
       />
     );
     expect(screen.getByText('Sent this month')).toBeInTheDocument();
@@ -72,11 +72,11 @@ describe('StatCard', () => {
       <StatCard
         title="Clients"
         value={150}
-        icon="👥"
+        icon="clients"
         trend={{ value: 12, isPositive: true }}
       />
     );
-    expect(screen.getByText(/↑/)).toBeInTheDocument();
+    expect(screen.getByText('Increase')).toBeInTheDocument();
     expect(screen.getByText(/12%/)).toBeInTheDocument();
   });
 
@@ -85,15 +85,15 @@ describe('StatCard', () => {
       <StatCard
         title="Messages"
         value={80}
-        icon="📨"
+        icon="campaigns"
         trend={{ value: 5, isPositive: false }}
       />
     );
-    expect(screen.getByText(/↓/)).toBeInTheDocument();
+    expect(screen.getByText('Decrease')).toBeInTheDocument();
   });
 
   it('should render icon', () => {
-    render(<StatCard title="Test" value={10} icon="🎯" />);
-    expect(screen.getByText('🎯')).toBeInTheDocument();
+    const { container } = render(<StatCard title="Test" value={10} icon="dashboard" />);
+    expect(container.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
   });
 });

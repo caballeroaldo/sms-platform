@@ -5,6 +5,9 @@
  * List and manage SMS clients
  */
 
+import { ConsentManager } from '@/lib/components/ConsentManager';
+import { clientSmsStatus } from '@/lib/consent';
+import { Icon } from '@/lib/components/ui/Icon';
 import { useState, useRef } from 'react';
 import Link from 'next/link';
 import { useClients, useDebounce, useCreateClient, useUpdateClient, useDeleteClient, useImportClients } from '@/lib/hooks/useApi';
@@ -25,6 +28,7 @@ export default function ClientsPage() {
   // Modal states
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [consentClient, setConsentClient] = useState<Client | null>(null);
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [deleteClientId, setDeleteClientId] = useState<string | null>(null);
   const [deleteClientName, setDeleteClientName] = useState('');
@@ -150,12 +154,12 @@ export default function ClientsPage() {
   }
 
   return (
-    <div className="p-6 max-w-7xl mx-auto">
+    <div className="app-theme p-6 max-w-7xl mx-auto">
       {/* Page Header - Dark theme matching navigation */}
-      <div className="mb-6 pb-6 border-b border-slate-600 flex justify-between">
+      <div className="mb-6 pb-6 border-b border-line-strong flex justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Clients</h1>
-          <p className="text-slate-300 mt-1">Manage your SMS recipients and contacts</p>
+          <h1 className="text-2xl font-bold text-primary">Clients</h1>
+          <p className="text-secondary mt-1">Manage your SMS recipients and contacts</p>
         </div>
         <div className="flex items-center gap-2">
           <input
@@ -170,21 +174,17 @@ export default function ClientsPage() {
           <button
             onClick={handleImportClick}
             disabled={importClients.isPending}
-            className="bg-slate-700 text-white px-3 py-1.5 rounded-lg hover:bg-slate-600 transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="bg-surface-hover text-primary px-3 py-1.5 rounded-lg hover:bg-surface-active transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
             title="Import clients from a CSV report"
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-            </svg>
+            <Icon name="upload" size={16} className="w-4 h-4" />
             {importClients.isPending ? 'Importing…' : 'Import CSV'}
           </button>
           <button
             onClick={handleAddClick}
-            className="bg-blue-600 text-white px-3 py-1.5 rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-1"
+            className="bg-action text-action-foreground px-3 py-1.5 rounded-lg hover:bg-action-hover transition-colors flex items-center gap-1"
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-            </svg>
+            <Icon name="plus" size={16} className="w-4 h-4" />
             Add Client
           </button>
         </div>
@@ -192,16 +192,15 @@ export default function ClientsPage() {
 
       {/* Error Banner */}
       {errorMessage && (
-        <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4 mb-4">
+        <div className="bg-danger-soft border border-danger-line text-danger rounded-lg p-4 mb-4">
           <div className="flex justify-between items-center">
             <p className="text-sm">{errorMessage}</p>
             <button
               onClick={() => setErrorMessage(null)}
-              className="text-red-600 hover:text-red-800"
+              aria-label="Dismiss error"
+              className="text-danger hover:text-danger-hover"
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
+              <Icon name="x" size={16} className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -209,7 +208,7 @@ export default function ClientsPage() {
 
       {/* Import Result Banner */}
       {importResult && (
-        <div className="bg-green-50 border border-green-200 text-green-800 rounded-lg p-4 mb-4">
+        <div className="bg-success-soft border border-success-line text-success rounded-lg p-4 mb-4">
           <div className="flex justify-between items-start gap-4">
             <div className="text-sm space-y-1 flex-1">
               <p className="font-semibold">
@@ -224,15 +223,15 @@ export default function ClientsPage() {
                 {importResult.errors.length > 0 && (
                   <>
                     {' · '}
-                    Errors <span className="font-medium text-red-700">{importResult.errors.length}</span>
+                    Errors <span className="font-medium text-danger">{importResult.errors.length}</span>
                   </>
                 )}
                 {' · '}
                 {importResult.totalRows} rows read
               </p>
               {importResult.skipped.length > 0 && (
-                <details className="text-xs text-slate-600">
-                  <summary className="cursor-pointer hover:text-slate-800">
+                <details className="text-xs text-secondary">
+                  <summary className="cursor-pointer hover:text-secondary">
                     View {importResult.skipped.length} skipped row{importResult.skipped.length === 1 ? '' : 's'}
                   </summary>
                   <ul className="mt-1 space-y-0.5 ml-2">
@@ -250,8 +249,8 @@ export default function ClientsPage() {
                 </details>
               )}
               {importResult.errors.length > 0 && (
-                <details className="text-xs text-red-700">
-                  <summary className="cursor-pointer hover:text-red-900">
+                <details className="text-xs text-danger">
+                  <summary className="cursor-pointer hover:text-danger-hover">
                     View {importResult.errors.length} error{importResult.errors.length === 1 ? '' : 's'}
                   </summary>
                   <ul className="mt-1 space-y-0.5 ml-2">
@@ -266,18 +265,17 @@ export default function ClientsPage() {
             </div>
             <button
               onClick={() => setImportResult(null)}
-              className="text-green-700 hover:text-green-900 shrink-0"
+              aria-label="Dismiss import summary"
+              className="text-success hover:text-success-hover shrink-0"
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
+              <Icon name="x" size={16} className="w-4 h-4" />
             </button>
           </div>
         </div>
       )}
 
       {/* Filters */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 mb-6">
+      <div className="bg-surface rounded-xl shadow-sm border border-line p-4 mb-6">
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex-1 min-w-[200px]">
             <input
@@ -285,7 +283,7 @@ export default function ClientsPage() {
               placeholder="Search clients..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-transparent text-slate-700 placeholder:text-slate-400"
+              className="w-full px-4 py-2 border border-line-strong rounded-lg focus:ring-2 focus:ring-focus focus:border-transparent text-secondary placeholder:text-muted"
             />
           </div>
           <label className="flex items-center gap-2 cursor-pointer">
@@ -293,9 +291,9 @@ export default function ClientsPage() {
               type="checkbox"
               checked={showOptedOut}
               onChange={(e) => setShowOptedOut(e.target.checked)}
-              className="w-4 h-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+              className="w-4 h-4 rounded border-line-strong text-cyan focus:ring-focus"
             />
-            <span className="text-sm text-slate-600">Show opted-out</span>
+            <span className="text-sm text-secondary">Show opted-out</span>
           </label>
         </div>
       </div>
@@ -305,12 +303,12 @@ export default function ClientsPage() {
 
       {/* Error State */}
       {error && !isLoading && (
-        <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4">
+        <div className="bg-danger-soft border border-danger-line text-danger rounded-lg p-4">
           <p className="font-semibold">Failed to load clients</p>
           <p className="text-sm mt-1">{String(error)}</p>
           <button
             onClick={() => refetch()}
-            className="mt-2 text-sm text-cyan-600 hover:text-cyan-800"
+            className="mt-2 text-sm text-cyan hover:text-cyan-hover"
           >
             Click to reload
           </button>
@@ -319,92 +317,87 @@ export default function ClientsPage() {
 
       {/* Clients Table */}
       {!isLoading && !error && (
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div className="bg-surface rounded-xl shadow-sm border border-line overflow-hidden">
           <table className="w-full">
-            <thead className="bg-slate-50 border-b border-slate-200">
+            <thead className="bg-raised/50 border-b border-line">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-xs font-medium text-muted uppercase tracking-wider">
                   Name
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-xs font-medium text-muted uppercase tracking-wider">
                   Phone
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-xs font-medium text-muted uppercase tracking-wider">
                   Email
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
-                  Status
+                <th className="px-6 py-3 text-left text-xs font-medium text-muted uppercase tracking-wider">
+                  SMS status
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
+                <th className="px-6 py-3 text-left text-xs font-medium text-muted uppercase tracking-wider">
                   Actions
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-line">
               {clients.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-slate-500">
+                  <td colSpan={5} className="px-6 py-8 text-center text-muted">
                     No clients found
                   </td>
                 </tr>
               ) : (
                 clients.map((client) => (
-                  <tr key={client.id} className="hover:bg-slate-50">
+                  <tr key={client.id} className="hover:bg-raised">
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 bg-slate-200 rounded-full flex items-center justify-center text-slate-600 font-medium">
+                        <div className="w-8 h-8 bg-surface-hover rounded-full flex items-center justify-center text-secondary font-medium">
                           {client.firstName?.[0]}{client.lastName?.[0]}
                         </div>
                         <div>
-                          <p className="font-medium text-slate-900">
+                          <p className="font-medium text-primary">
                             {client.firstName} {client.lastName}
                           </p>
                           {client.notes && (
-                            <p className="text-xs text-slate-500 truncate max-w-[200px]">
+                            <p className="text-xs text-muted truncate max-w-[200px]">
                               {client.notes}
                             </p>
                           )}
                         </div>
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-sm text-slate-600">{client.phone}</td>
-                    <td className="px-6 py-4 text-sm text-slate-600">
+                    <td className="px-6 py-4 text-sm text-secondary">{client.phone}</td>
+                    <td className="px-6 py-4 text-sm text-secondary">
                       {client.email || '—'}
                     </td>
                     <td className="px-6 py-4">
                       <StatusBadge
-                        status={client.optedOut ? 'FAILED' : 'DELIVERED'}
+                        status={clientSmsStatus(client)}
                         size="sm"
                       />
                     </td>
                     <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1">
+                        <button onClick={() => setConsentClient(client)} title="Manage consent" aria-label={`Manage consent for ${client.firstName} ${client.lastName}`} className="p-1.5 rounded-md text-secondary hover:bg-surface-hover hover:text-primary focus-visible:outline-2 focus-visible:outline-focus"><Icon name="shield" size={16} /></button>
                         <Link
                           href={`/messages?client=${client.id}`}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors"
+                          title="Message client" aria-label="Message client"
+                          className="inline-flex p-1.5 rounded-md text-secondary hover:bg-surface-hover hover:text-primary focus-visible:outline-2 focus-visible:outline-focus"
                         >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                          </svg>
-                          Message
+                          <Icon name="messages" size={16} className="w-4 h-4" />
                         </Link>
                         <button
                           onClick={() => handleEditClick(client)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-sm bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg transition-colors"
+                          title="Edit client" aria-label="Edit client"
+                          className="p-1.5 rounded-md enabled:hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-subtle disabled:cursor-not-allowed text-accent enabled:hover:text-accent-hover"
                         >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                          </svg>
-                          Edit
+                          <Icon name="edit" size={16} className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => handleDeleteClick(client)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-sm bg-red-50 hover:bg-red-100 text-red-700 rounded-lg transition-colors"
+                          title="Delete client" aria-label="Delete client"
+                          className="p-1.5 rounded-md enabled:hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-subtle disabled:cursor-not-allowed text-danger enabled:hover:text-danger-hover"
                         >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                          </svg>
-                          Delete
+                          <Icon name="trash" size={16} className="w-4 h-4" />
                         </button>
                       </div>
                     </td>
@@ -416,7 +409,7 @@ export default function ClientsPage() {
 
           {/* Pagination info */}
           {data?.pagination && (
-            <div className="px-6 py-4 border-t border-slate-200 text-sm text-slate-600">
+            <div className="px-6 py-4 border-t border-line text-sm text-secondary">
               Showing {clients.length} of {data.pagination.total} clients
             </div>
           )}
@@ -424,6 +417,7 @@ export default function ClientsPage() {
       )}
 
       {/* Add Client Modal */}
+      {consentClient && <ConsentManager key={consentClient.id} client={consentClient} onClose={() => setConsentClient(null)} />}
       <Modal
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}

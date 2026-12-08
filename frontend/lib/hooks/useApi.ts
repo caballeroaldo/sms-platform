@@ -23,7 +23,7 @@ import type {
   ConversationMessage,
 } from '@/lib/types';
 import { useAuth } from '@/lib/contexts/AuthContext';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 // ===========================================
 // Utility Hooks
@@ -506,6 +506,7 @@ export function useSendCampaign(options?: UseSendCampaignOptions) {
 // ===========================================
 
 interface UseClientCountParams {
+  consentType?: 'SMS' | 'MARKETING';
   /**
    * Accepts the full {ALL, PREV_YEAR_ACTIVE, MANUAL} vocabulary so the form
    * can pass its current audience without filtering first. The hook itself
@@ -529,11 +530,11 @@ export function useClientCount(params?: UseClientCountParams) {
   // Strip MANUAL before forwarding — the server only handles ALL /
   // PREV_YEAR_ACTIVE, and `enabled` below prevents this queryFn from
   // running when the caller passed MANUAL anyway.
-  const apiParams: { audience?: CountAudienceMode } | undefined =
-    params && params.audience !== 'MANUAL' ? { audience: params.audience } : undefined;
+  const apiParams: { audience?: CountAudienceMode; consentType?: 'SMS' | 'MARKETING' } | undefined =
+    params && params.audience !== 'MANUAL' ? { audience: params.audience, ...(params.consentType ? { consentType: params.consentType } : {}) } : undefined;
 
   return useQuery({
-    queryKey: ['clients', 'count', params?.audience ?? 'ALL'],
+    queryKey: ['clients', 'count', params?.audience ?? 'ALL', params?.consentType ?? 'SMS'],
     queryFn: async () => {
       const response = await api.getClientCount(apiParams);
       if (!response.success) throw new Error(response.error);
@@ -597,14 +598,19 @@ interface UseSendMessageOptions {
 
 export function useSendMessage(options?: UseSendMessageOptions) {
   const queryClient = useQueryClient();
+  const request = useRef<{ body: string; key: string } | null>(null);
 
   return useMutation({
     mutationFn: async (input: SendMessageInput) => {
-      const response = await api.sendMessage(input);
+      const body = JSON.stringify(input);
+      if (request.current?.body !== body) request.current = { body, key: crypto.randomUUID() };
+      const response = await api.sendMessage(input, request.current.key);
       if (!response.success) throw new Error(response.error);
+      if (!response.data?.queued) throw new Error(response.data?.errors?.join('; ') || 'No messages were queued');
       return response.data;
     },
     onSuccess: () => {
+      request.current = null;
       queryClient.invalidateQueries({ queryKey: ['messages'] });
       // A sent message changes recency + outbound counts in the inbox list and
       // the active thread. Prefix-match refreshes all ['conversations',…] and

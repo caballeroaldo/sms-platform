@@ -12,13 +12,12 @@
 
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
-import config, { isMockMode } from './config/index.js';
+import config from './config/index.js';
 import routes from './routes/index.js';
-import { requestLogger, corsOptions } from './middleware/index.js';
+import prisma from './prisma/client.js';
+import { Redis } from 'ioredis';
+import { requestLogger, corsOptions, authenticate, authorize } from './middleware/index.js';
 import { ApiResponse } from './types/index.js';
-
-// Track if database is configured
-const hasDatabase = !!config.databaseUrl;
 
 // Initialize Express app
 const app = express();
@@ -28,7 +27,7 @@ const app = express();
 // ===========================================
 
 // Parse JSON bodies (with size limit for webhooks)
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '10mb', verify: (req, _res, buffer) => { (req as Request).rawBody = buffer.toString('utf8'); } }));
 app.use(express.urlencoded({ extended: true }));
 
 // CORS (allow frontend origin)
@@ -47,26 +46,14 @@ app.use('/api', routes);
 // HEALTH CHECK ENHANCEMENT
 // ===========================================
 
-app.use('/api/health', (req, res, next) => {
-  if (req.path === '/detailed') {
-    // Detailed health check
-    res.json({
-      success: true,
-      data: {
-        status: 'healthy',
-        timestamp: new Date().toISOString(),
-        version: process.env.npm_package_version || '1.0.0',
-        services: {
-          database: hasDatabase ? 'configured' : 'mock',
-          twilio: config.twilioAccountSid ? 'configured' : 'mock',
-          redis: config.redisUrl ? 'configured' : 'mock',
-        },
-        mode: isMockMode ? 'development (mock services)' : 'production-ready',
-      },
-    });
-  } else {
-    next();
-  }
+app.get('/api/health/detailed', authenticate, authorize('ADMIN'), async (_req, res) => {
+  const redis = new Redis(config.redisUrl, { lazyConnect: true, maxRetriesPerRequest: 0, connectTimeout: 1500, commandTimeout: 1500, retryStrategy: () => null });
+  redis.on('error', () => {});
+  try {
+    const [database, queue] = await Promise.allSettled([prisma.$queryRaw`SELECT 1`, redis.connect().then(() => redis.ping())]);
+    const healthy = database.status === 'fulfilled' && queue.status === 'fulfilled';
+    res.status(healthy ? 200 : 503).json({ success: healthy, data: { status: healthy ? 'healthy' : 'unavailable', services: { database: database.status, redis: queue.status }, provider: config.smsProvider } });
+  } finally { redis.disconnect(); }
 });
 
 // ===========================================

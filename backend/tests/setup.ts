@@ -1,17 +1,5 @@
-/**
- * SMS Platform - Integration test setup
- *
- * Loaded as a Vitest setupFiles entry (see vitest.config.ts). Builds the
- * Express app from src/app.ts (NO worker, NO listen — see the app factory
- * comment) and exposes a login helper so each test can mint a Bearer token.
- *
- * Tests run against the developer's local dev DB (the same .env the server
- * uses), so test files MUST clean up every row they create — they own their
- * isolation. Convention: test phones use a distinctive, won't-collide-with-seed
- * number and a distinctive CSV "As of" marker so audit rows are easy to remove.
- */
-
-import 'dotenv/config';
+/** Integration helpers for the guarded disposable test database. Importing
+ * app creates no Redis connection, timers, or SMS provider calls. */
 import request from 'supertest';
 import app from '../src/app.js';
 
@@ -34,3 +22,12 @@ export async function authHeader(): Promise<Record<string, string>> {
 }
 
 export { request, app };
+
+
+import { beforeAll } from 'vitest';
+import bcrypt from 'bcrypt';
+import prisma from '../src/prisma/client.js';
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL || process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL || !new URL(process.env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Refusing integration tests outside the dedicated test database');
+  await prisma.user.upsert({ where: { email: 'admin@example.com' }, create: { email: 'admin@example.com', passwordHash: await bcrypt.hash('admin123', 4), role: 'ADMIN' }, update: {} });
+});

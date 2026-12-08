@@ -1,131 +1,53 @@
-/**
- * SMS Platform - Configuration
- * Centralizes environment variables with validation
- */
-
 import dotenv from 'dotenv';
-import path from 'path';
-import { fileURLToPath } from 'url';
-// `StringValue` (branded template-literal union from `ms`) is what
-// @types/jsonwebtoken@9 narrows SignOptions.expiresIn to. Importing it
-// type-only lets us type Config.jwtExpiresIn precisely; `ms` + `@types/ms`
-// ship transitively with jsonwebtoken, so this adds no runtime/bundle cost.
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { StringValue } from 'ms';
 
-// ESM compatible __dirname
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-// Load .env file (only in development)
-if (process.env.NODE_ENV !== 'production') {
-  dotenv.config({ path: path.join(__dirname, '../../.env') });
-  // Debug: log loaded environment variables
-  console.log('Loaded .env file from:', path.join(__dirname, '../../.env'));
-  console.log('SINCH_SERVICE_PLAN_ID from process.env:', process.env.SINCH_SERVICE_PLAN_ID ? 'SET' : 'NOT SET');
-  console.log('SINCH_API_TOKEN from process.env:', process.env.SINCH_API_TOKEN ? 'SET' : 'NOT SET');
-  console.log('SINCH_PHONE_NUMBER from process.env:', process.env.SINCH_PHONE_NUMBER ? 'SET' : 'NOT SET');
-  console.log('SINCH_PROJECT_ID from process.env:', process.env.SINCH_PROJECT_ID ? 'SET' : 'NOT SET');
+if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test') {
+  dotenv.config({ path: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.env'), quiet: true });
 }
-
-interface Config {
-  nodeEnv: string;
-  port: number;
-  frontendUrl: string;
-
-  // Database
-  databaseUrl: string;
-
-  // Redis
-  redisUrl: string;
-
-  // JWT
-  jwtSecret: string;
-  // ms-format duration string (e.g. "604800", "7d", "1h"). Typed as ms'
-  // branded StringValue so `jwt.sign(..., { expiresIn })` satisfies the
-  // @types/jsonwebtoken@9 overload (TS2769 at auth.ts:87/132/178/213).
-  jwtExpiresIn: StringValue;
-
-  // Twilio
-  twilioAccountSid: string;
-  twilioAuthToken: string;
-  twilioApiKeySid: string;
-  twilioApiKeySecret: string;
-  twilioMessagingServiceSid: string;
-  twilioContentSid: string;
-  twilioPhoneNumber: string;
-  twilioWebhookAuthToken: string;
-
-  // Sinch
-  sinchServicePlanId: string;
-  sinchApiToken: string;
-  sinchPhoneNumber: string;
-  sinchProjectId: string;
-  sinchRegion: string;
-  sinchAppId: string;
-
-  // SMS Provider Selection - 'twilio' | 'sinch' | 'mock'
-  smsProvider: 'twilio' | 'sinch' | 'mock';
-}
-
-function optional(key: string, defaultValue: string): string {
-  return process.env[key] || defaultValue;
-}
-
-export const config: Config = {
-  nodeEnv: optional('NODE_ENV', 'development'),
-  port: parseInt(optional('PORT', '4000'), 10),
-  frontendUrl: optional('FRONTEND_URL', 'http://localhost:3000'),
-
-  // Database - use empty string if not provided (enables mock mode for testing)
-  databaseUrl: optional('DATABASE_URL', ''),
-  redisUrl: optional('REDIS_URL', ''),
-
-  jwtSecret: optional('JWT_SECRET', 'dev-secret-do-not-use-in-prod'),
-  // JWT expiration as an ms-format duration string (e.g., "604800" seconds =
-  // 7 days, or "7d", "1h"). Cast to StringValue: the env value is always an
-  // ms-duration by convention, and a malformed value is jsonwebtoken@9's job
-  // to reject at the first jwt.sign (fail-fast) — matches the strictness the
-  // @types/jsonwebtoken@9 overload encodes.
-  jwtExpiresIn: optional('JWT_EXPIRES_IN', '604800') as StringValue,
-
-  // Twilio - use empty strings if not provided (enables mock mode for testing)
-  twilioAccountSid: optional('TWILIO_ACCOUNT_SID', ''),
-  twilioAuthToken: optional('TWILIO_AUTH_TOKEN', ''),
-  twilioApiKeySid: optional('TWILIO_API_KEY_SID', ''),
-  twilioApiKeySecret: optional('TWILIO_API_KEY_SECRET', ''),
-  twilioMessagingServiceSid: optional('TWILIO_MESSAGING_SERVICE_SID', ''),
-  twilioContentSid: optional('TWILIO_CONTENT_SID', ''),
-  twilioPhoneNumber: optional('TWILIO_PHONE_NUMBER', '+15551234567'),
-  twilioWebhookAuthToken: optional('TWILIO_WEBHOOK_AUTH_TOKEN', ''),
-
-  // Sinch
-  sinchServicePlanId: optional('SINCH_SERVICE_PLAN_ID', ''),
-  sinchApiToken: optional('SINCH_API_TOKEN', ''),
-  sinchPhoneNumber: optional('SINCH_PHONE_NUMBER', ''),
-  sinchProjectId: optional('SINCH_PROJECT_ID', ''),
-  sinchRegion: optional('SINCH_REGION', 'US'), // Default to US region
-  sinchAppId: optional('SINCH_APP_ID', ''), // App ID for Sinch Conversation API
-
-  // SMS Provider Selection - 'twilio' | 'sinch' | 'mock'
-  smsProvider: (optional('SMS_PROVIDER', 'twilio') as 'twilio' | 'sinch' | 'mock')
+const env = (key: string, fallback = '') => process.env[key] || fallback;
+const duration = env('JWT_EXPIRES_IN', '7d');
+export const config = {
+  nodeEnv: env('NODE_ENV', 'development'),
+  serverHost: env('SERVER_HOST', '127.0.0.1'),
+  port: Number(env('PORT', '4000')),
+  frontendUrl: env('FRONTEND_URL', 'http://localhost:3000'),
+  publicApiUrl: env('PUBLIC_API_URL').replace(/\/$/, ''),
+  databaseUrl: env('DATABASE_URL'),
+  redisUrl: env('REDIS_URL'),
+  loginIpLimit: Math.max(1, Number(env('LOGIN_IP_LIMIT', '100')) || 100),
+  loginAttemptLimit: Math.max(1, Number(env('LOGIN_ATTEMPT_LIMIT', '10')) || 10),
+  jwtSecret: env('JWT_SECRET', 'dev-secret-do-not-use-in-prod'),
+  // Legacy numeric environment values mean seconds, never milliseconds.
+  jwtExpiresIn: (/^\d+$/.test(duration) ? `${duration}s` : duration) as StringValue,
+  allowRegistration: env('ALLOW_REGISTRATION', 'false') === 'true',
+  smsSendingEnabled: env('SMS_SENDING_ENABLED', 'false') === 'true',
+  smsProvider: env('SMS_PROVIDER', 'twilio') as 'twilio' | 'sinch',
+  twilioAccountSid: env('TWILIO_ACCOUNT_SID'),
+  twilioAuthToken: env('TWILIO_AUTH_TOKEN'),
+  twilioMessagingServiceSid: env('TWILIO_MESSAGING_SERVICE_SID'),
+  twilioPhoneNumber: env('TWILIO_PHONE_NUMBER'),
+  twilioWebhookAuthToken: env('TWILIO_WEBHOOK_AUTH_TOKEN', env('TWILIO_AUTH_TOKEN')),
+  sinchKeyId: env('SINCH_KEY_ID', env('SINCH_SERVICE_PLAN_ID')),
+  sinchKeySecret: env('SINCH_KEY_SECRET', env('SINCH_API_TOKEN')),
+  sinchPhoneNumber: env('SINCH_PHONE_NUMBER'),
+  sinchProjectId: env('SINCH_PROJECT_ID'),
+  sinchRegion: env('SINCH_REGION', 'us').toLowerCase(),
+  sinchAppId: env('SINCH_APP_ID'),
+  sinchWebhookSecret: env('SINCH_WEBHOOK_SECRET'),
 };
 
-// Check if we have required external services
-// Also consider explicit mock mode via SMS_PROVIDER=mock
-export const isMockMode =
-  config.smsProvider === 'mock' ||
-  !config.databaseUrl ||
-  (config.smsProvider === 'twilio' && !config.twilioAccountSid) ||
-  (config.smsProvider === 'sinch' && (!config.sinchServicePlanId || !config.sinchApiToken || !config.sinchProjectId || !config.sinchPhoneNumber || !config.sinchAppId));
-
-// Debug: log SMS provider config values (remove in production)
-console.log('SMS Provider config:', {
-  provider: config.smsProvider,
-  twilioAccountSid: config.twilioAccountSid ? 'set' : '',
-  sinchServicePlanId: config.sinchServicePlanId ? 'set' : '',
-  sinchPhoneNumber: config.sinchPhoneNumber ? 'set' : '',
-  sinchProjectId: config.sinchProjectId ? 'set' : '',
-  isMockMode,
-});
-
+export function validateConfiguration() {
+  if (!['twilio', 'sinch'].includes(config.smsProvider)) throw new Error('SMS_PROVIDER must be twilio or sinch; simulation belongs in tests only');
+  if (!config.databaseUrl) throw new Error('DATABASE_URL is required');
+  if (config.smsSendingEnabled && !config.redisUrl) throw new Error('REDIS_URL is required when SMS sending is enabled');
+  if (config.nodeEnv === 'production' && (config.jwtSecret.length < 32 || config.jwtSecret === 'dev-secret-do-not-use-in-prod')) throw new Error('Set a strong JWT_SECRET in production');
+  if (!config.smsSendingEnabled) return;
+  if (!config.publicApiUrl || (config.nodeEnv === 'production' && !config.publicApiUrl.startsWith('https://'))) throw new Error('Set PUBLIC_API_URL to the external API URL, including /api');
+  const required = config.smsProvider === 'twilio'
+    ? [config.twilioAccountSid, config.twilioAuthToken, config.twilioWebhookAuthToken, config.twilioMessagingServiceSid || config.twilioPhoneNumber]
+    : [config.sinchKeyId, config.sinchKeySecret, config.sinchProjectId, config.sinchAppId, config.sinchPhoneNumber, config.sinchWebhookSecret];
+  if (required.some(value => !value)) throw new Error(`Missing required ${config.smsProvider} SMS/webhook configuration`);
+}
 export default config;
